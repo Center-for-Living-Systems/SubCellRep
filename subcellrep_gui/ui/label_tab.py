@@ -29,6 +29,7 @@ from ..core.patches import (random_patch_rows, candidate_patches, cell_mask, cro
 from ..core.project import LabelSet, Project, generic_classes, safe_set_name
 from ..core.scan import group_of, list_files
 from .data_tab import AppState
+from .hac_panel import HacPanel
 
 GRAY256 = _bk_gray(256)
 UNLABELED_COLOR = "#555555"
@@ -119,6 +120,9 @@ class Labeller:
         self.unsure_cancel.on_click(self._on_unsure_cancel)
         self.class_delete = pn.widgets.Checkbox(name="Allow deleting the saved labels of classes I switch off (/)")
         self.class_msg = pn.pane.Markdown("")
+        self.hac = HacPanel(self.p, self.label_set, self._fill_class_names)
+        self.hac_show = pn.widgets.Checkbox(name="Find classes by clustering (HAC)…", value=False)
+        self.hac_show.param.watch(lambda e: self.hac.set_visible(e.new), "value")
         self.count_md = pn.pane.Markdown("")
         self.remind_msg = pn.pane.Alert("", alert_type="warning", visible=False, margin=(5, 10), width=740)
         self.remind_back = pn.widgets.Button(name="Go back to finish", button_type="warning", width=150, visible=False)
@@ -232,7 +236,7 @@ class Labeller:
             pn.pane.Markdown("Class names belong to this label set. Renaming also renames the labels already "
                              "saved (all annotators); colours follow the class position. Type `/` to switch a class off "
                              "(its button is hidden)."),
-            self.class_msg, title="Class names for this label set", collapsed=True, width=560)
+            self.hac_show, self.class_msg, title="Class names for this label set", collapsed=True, width=560)
         right = pn.Column(
             pn.Row(self.unsure_btn, pn.pane.HTML("<i style='color:#666;'>not sure about the selected patch?</i>")),
             self.unsure_panel,
@@ -251,6 +255,7 @@ class Labeller:
         cards = pn.Column(*self._cards, classes, importer, settings, width=580)
         self.view = pn.Column(
             pn.FlexBox(left, cards, flex_wrap="wrap", sizing_mode="stretch_width"),
+            self.hac.view,
             pn.Row(pn.pane.Bokeh(self.canvas), pn.Spacer(width=30), right),
             sizing_mode="stretch_width")
 
@@ -364,6 +369,14 @@ class Labeller:
             return FA_COLOR_MAP[UNCERTAIN]
         i = self.classes.index(label) if label in self.classes else -1
         return palette[i % len(palette)] if i >= 0 else UNLABELED_COLOR
+
+    def _fill_class_names(self, names: list) -> str:
+        """Put cluster names into the class fields (the user then applies them with 'Apply class names')."""
+        for i, w in enumerate(self.class_inputs):
+            w.value = names[i] if i < len(names) else "/"
+        return (f"Copied {len(names)} names into the class fields of the *Class names* card"
+                f"{' (unused slots set to `/`)' if len(names) < len(self.class_inputs) else ''}. "
+                "Click **Apply class names** there to save them.")
 
     def _on_rename_classes(self, _):
         new = [(w.value_input or w.value or "").strip() for w in self.class_inputs]

@@ -1,6 +1,6 @@
 """Run feature jobs as detached processes so the web server stays responsive and a job outlives a page reload.
 
-    python -m subcellrep_gui.core.jobs <project dir> <label set> <handcrafted|supcon|train_handcrafted|train_supcon|train_cnn|predict> '<params json>'
+    python -m subcellrep_gui.core.jobs <project dir> <label set> <handcrafted|supcon|train_handcrafted|train_supcon|train_cnn|predict|hac> '<params json>'
 
 Progress is written to ``features/<label set>/status_<kind>.json`` (``models/<label set>/`` for train jobs, ``predictions/<label set>/`` for predict) and the log to ``<kind>.log``.
 """
@@ -18,12 +18,13 @@ from pathlib import Path
 
 from .features import (HandcraftedParams, SupConParams, feature_dir, run_handcrafted, run_supcon, write_status)
 from .project import Project
+from .hac import HacParams, run_hac
 from .profile import PredictParams, predictions_dir, run_predict
 from .train import TrainParams, models_dir, run_train
 
 KINDS = {"handcrafted": (HandcraftedParams, run_handcrafted), "supcon": (SupConParams, run_supcon),
          "train_handcrafted": (TrainParams, run_train), "train_supcon": (TrainParams, run_train),
-         "train_cnn": (TrainParams, run_train), "predict": (PredictParams, run_predict)}
+         "train_cnn": (TrainParams, run_train), "predict": (PredictParams, run_predict), "hac": (HacParams, run_hac)}
 REPO = Path(__file__).resolve().parents[2]
 
 
