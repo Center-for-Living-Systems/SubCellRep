@@ -37,8 +37,8 @@ PPTX = REPO / "results" / "fig1_panels.pptx"
 R = Path("/home/lding/lding/dsicluster_CLS_rsync_folder/data/fa_data_analysis")
 AE = Path("/home/lding/lding/fa_data_analysis/ae_results")
 PAXD, ACTD = AE / "fig4_fa_patches", AE / "ds1_actin_patches"
-MTD = Path("/home/lding/lding/data/Ernest/mt_patches")
-MTT = Path("/home/lding/lding/data/Ernest/mt_tiff")
+MTD = Path("/home/lding/lding/data/Ernest/microtubule/mt_patches")
+MTT = Path("/home/lding/lding/data/Ernest/microtubule/mt_tiff")
 
 UM_PER_PX = 0.1315305679563492       # DS1 CZI scaling (ScalingX = 1.3153e-7 m)
 PS = 32

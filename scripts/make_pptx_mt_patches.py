@@ -23,7 +23,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
-D = Path("/home/lding/lding/data/Ernest/mt_patches")
+D = Path("/home/lding/lding/data/Ernest/microtubule/mt_patches")
 OUT = Path(__file__).resolve().parents[1] / "results" / "mt_patch_clusters.pptx"
 K, N_PANEL = 10, 16
 

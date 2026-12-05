@@ -41,7 +41,7 @@ AE = Path("/home/lding/lding/fa_data_analysis/ae_results")
 MODS = {
     "paxillin": dict(title="Paxillin / FA (DS1, ch1)", dir=AE / "fig4_fa_patches"),
     "actin": dict(title="Actin (DS1, ch3)", dir=AE / "ds1_actin_patches"),
-    "mt": dict(title="Microtubules (Ernest U2OS, ch1)", dir=Path("/home/lding/lding/data/Ernest/mt_patches")),
+    "mt": dict(title="Microtubules (Ernest U2OS, ch1)", dir=Path("/home/lding/lding/data/Ernest/microtubule/mt_patches")),
     "zyxin": dict(title="Zyxin (DS1, ch2)", dir=AE / "ds1_zyxin_patches"),
 }
 METHODS = {"cp": "CellProfiler", "il": "ilastik", "ae": "ConAE"}

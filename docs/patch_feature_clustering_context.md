@@ -7,7 +7,7 @@ Haralick-only) give clusters that look coherent? Three patch sets, all ≥80 % i
 
 | Set | Source | Original dir | ≥80 % dir (`_mr80`) | Patches 32 / 64 px (kept) |
 |---|---|---|---|---|
-| MT | Ernest U2OS DMSO ND2→TIFF, ch0 segments, ch1 patches | `/home/lding/lding/data/Ernest/mt_patches` | `.../mt_patches_mr80` | 10,468 / 4,341 (of 13,241 / 6,647) |
+| MT | Ernest U2OS DMSO ND2→TIFF, ch0 segments, ch1 patches | `/home/lding/lding/data/Ernest/microtubule/mt_patches` | `.../mt_patches_mr80` | 10,468 / 4,341 (of 13,241 / 6,647) |
 | Actin | DS1 vinculin CZI (control + Ycomp), ch3 | `/home/lding/lding/fa_data_analysis/ae_results/ds1_actin_patches` | `.../ds1_actin_patches_mr80` | 21,223 / 4,734 (of 28,138 / 7,928) |
 | Zyxin | same frames, ch2 | `.../ds1_zyxin_patches` | `.../ds1_zyxin_patches_mr80` | 21,223 / 4,734 |
 

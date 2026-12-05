@@ -9,7 +9,7 @@ For the MT patches from extract_mt_patches.py (ps 32 and 64):
      (cluster, dist_to_centroid in transformed feature space)
   3. 2-D UMAP of the transformed features                         -> umap_{cp,il}{S}.npy
 
-All outputs go to /home/lding/lding/data/Ernest/mt_patches/.
+All outputs go to /home/lding/lding/data/Ernest/microtubule/mt_patches/.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extract_cp_features as cp  # noqa: E402
 import extract_ilastik_features as il  # noqa: E402
 
-OUT = Path("/home/lding/lding/data/Ernest/mt_patches")
+OUT = Path("/home/lding/lding/data/Ernest/microtubule/mt_patches")
 K = 10
 
 

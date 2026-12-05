@@ -19,9 +19,11 @@
 # To sync only specific folder patterns, set FILTER, e.g.:
 #   FILTER="le_b1b2" ./rsync_contrastive_run.sh
 
-CLUSTER_HOST="liyading@login.ds.uchicago.edu"
-CLUSTER_SRC="/net/spaces/clinic/CLS/lding/data/fa_data_analysis/ae_results/contrastive_run"
-LOCAL_DEST="/home/lding/lding/dsicluster_CLS_rsync_folder/data/fa_data_analysis/ae_results/contrastive_run"   # override with env var
+CLUSTER_HOST="liyading@fe01.ds.uchicago.edu"
+CLUSTER_BASE="/net/spaces/clinic/CLS/lding/data/fa_data_analysis"
+LOCAL_BASE="/run/media/lding/fastdata/dsicluster_CLS_rsync_folder/data/fa_data_analysis"
+CLUSTER_SRC="$CLUSTER_BASE/ae_results/contrastive_run"
+LOCAL_DEST="$LOCAL_BASE/ae_results/contrastive_run"
 
 LOG_FILE="$LOCAL_DEST/rsync_done.log"
 DRY_RUN=0

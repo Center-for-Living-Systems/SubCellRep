@@ -50,6 +50,7 @@ N_FOLDS   = 5
 N_REPEATS = 5
 
 # Training hyper-parameters
+NUM_CLASSES = 2        # 2 = adhesion / no adhesion; eval_cnn_b2_full.py sets 5 for the full label set
 IMG_SIZE    = 64       # upsample 32→64
 EPOCHS      = 100   # ~5–15 s per job on GPU A40; set lower for quick smoke tests
 LR          = 5e-4
@@ -110,7 +111,7 @@ def _build_model(device: torch.device) -> nn.Module:
     model = timm.create_model(
         "efficientnet_b0",
         pretrained=True,
-        num_classes=2,
+        num_classes=NUM_CLASSES,
     )
     # Adapt pretrained 3-channel stem to single channel
     w = model.conv_stem.weight.data        # (32, 3, 3, 3)
@@ -130,7 +131,8 @@ def _train_eval(
     test_uids:  list[str], test_labels:  list[int],
     class_weights: torch.Tensor,
     device: torch.device,
-) -> float:
+    return_preds: bool = False,
+):
     model = _build_model(device)
 
     train_ds = PatchDataset(train_uids, train_labels, augment=True)
@@ -162,6 +164,8 @@ def _train_eval(
             all_pred.extend(preds)
             all_true.extend(lbls.numpy())
 
+    if return_preds:
+        return np.array(all_true), np.array(all_pred)
     return balanced_accuracy_score(all_true, all_pred)
 
 
@@ -257,6 +261,10 @@ def main():
     ap.add_argument("--device",   default="auto")
     ap.add_argument("--data-dir", default=None,
                     help="Root data dir (default: cluster path). Override for local runs.")
+    ap.add_argument("--patch-root", default=None,
+                    help="Dir holding cio/vinc/{control,ycomp}/tiff_patches32_mr10 "
+                         "(default: DATA/ae_results/patches)")
+    ap.add_argument("--out-dir", default=None, help="Eval CSV dir (default: DATA/ae_results/features/eval_results)")
     args = ap.parse_args()
 
     # Resolve path constants (allows portable local runs)
@@ -265,9 +273,12 @@ def main():
     EVAL_DIR   = DATA / "ae_results" / "features" / "eval_results"
     ANN_DIR    = DATA / "labelling" / "le_b1b2_le"
     FS_DIR     = DATA / "labelling" / "le_b1b2_matched"
+    if args.out_dir:
+        EVAL_DIR = Path(args.out_dir)
+    pr = Path(args.patch_root) if args.patch_root else DATA / "ae_results" / "patches"
     PATCH_DIRS = {
-        "control": DATA / "ae_results" / "patches" / "cio" / "vinc" / "control" / "tiff_patches32_mr10",
-        "ycomp":   DATA / "ae_results" / "patches" / "cio" / "vinc" / "ycomp"   / "tiff_patches32_mr10",
+        "control": pr / "cio" / "vinc" / "control" / "tiff_patches32_mr10",
+        "ycomp":   pr / "cio" / "vinc" / "ycomp"   / "tiff_patches32_mr10",
     }
 
     if args.device == "auto":

@@ -29,7 +29,7 @@ sys.path.insert(0, str(REPO))
 
 AE = Path("/home/lding/lding/fa_data_analysis/ae_results")
 DIRS = {"actin": AE / "ds1_actin_patches", "zyxin": AE / "ds1_zyxin_patches",
-        "mt": Path("/home/lding/lding/data/Ernest/mt_patches")}
+        "mt": Path("/home/lding/lding/data/Ernest/microtubule/mt_patches")}
 WORK = AE / "fig4_conae"
 
 

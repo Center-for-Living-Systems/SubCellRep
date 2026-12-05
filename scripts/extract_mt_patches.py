@@ -42,7 +42,7 @@ from skimage.segmentation import find_boundaries
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from subcellae.dataprep import patch_prep as pp  # noqa: E402
 
-ROOT = Path("/home/lding/lding/data/Ernest")
+ROOT = Path("/home/lding/lding/data/Ernest/microtubule")
 TIFF = ROOT / "mt_tiff"
 OUT = ROOT / "mt_patches"
 
