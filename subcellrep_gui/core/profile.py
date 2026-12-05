@@ -46,7 +46,7 @@ def run_predict(project: Project, ls: LabelSet, p: PredictParams, progress: Prog
     for i, rel in enumerate(files):
         progress(i / len(files), f"image {i + 1}/{len(files)}: {Path(rel).name}")
         img = load_image(project.input_dir, rel, project.file_type)
-        patches = candidate_patches(cell_mask(project, rel, img), project.patch)
+        patches = candidate_patches(cell_mask(project, rel, img), project.patch_for(ls))
         if patches.empty:
             continue
         proba = pr.predict(rel, img, patches)

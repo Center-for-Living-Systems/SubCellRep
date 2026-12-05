@@ -215,7 +215,7 @@ class _Canvas:
         try:
             img = load_image(self.p.input_dir, relpath, self.p.file_type)
             seg = cell_mask(self.p, relpath, img)
-            patches = candidate_patches(seg, self.p.patch)
+            patches = candidate_patches(seg, self.p.patch_for(self.ls))
         except Exception as exc:  # noqa: BLE001 - shown to the user
             traceback.print_exc()
             self.status.object = f'<span style="color:#d33;">Could not load <b>{relpath}</b>: {type(exc).__name__}: {exc}</span>'

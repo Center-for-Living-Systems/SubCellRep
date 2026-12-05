@@ -104,19 +104,21 @@ def labels_table(project: Project, label_set: str, annotator: str = "") -> pd.Da
     return df[KEY + ["label", "unsure"]].reset_index(drop=True)
 
 
-def _candidates_one(project: Project, relpath: str) -> pd.DataFrame:
+def _candidates_one(project: Project, relpath: str, settings) -> pd.DataFrame:
     img = load_image(project.input_dir, relpath, project.file_type)
-    df = candidate_patches(cell_mask(project, relpath, img), project.patch)
+    df = candidate_patches(cell_mask(project, relpath, img), settings)
     return df.assign(image=relpath)[KEY]
 
 
-def candidate_table(project: Project, n_jobs: int, progress: Progress) -> pd.DataFrame:
+def candidate_table(project: Project, label_set: LabelSet, n_jobs: int, progress: Progress) -> pd.DataFrame:
+    """Candidate patches of every image, with the label set's own mask ratio."""
     from joblib import Parallel, delayed
+    settings = project.patch_for(label_set)
     files = list_files(project.input_dir, project.file_type, project.recursive)
     parts = []
     for i in range(0, len(files), max(n_jobs, 1) * 2):
         chunk = files[i:i + max(n_jobs, 1) * 2]
-        parts += Parallel(n_jobs=n_jobs)(delayed(_candidates_one)(project, f) for f in chunk)
+        parts += Parallel(n_jobs=n_jobs)(delayed(_candidates_one)(project, f, settings) for f in chunk)
         progress(min(1.0, (i + len(chunk)) / len(files)), f"finding patches: {min(i + len(chunk), len(files))}/{len(files)} images")
     return pd.concat(parts, ignore_index=True)
 
@@ -188,7 +190,7 @@ def run_handcrafted(project: Project, label_set: LabelSet, p: HandcraftedParams,
     fdir = feature_dir(project.output_dir, label_set.name)
     channels = p.channels or [label_set.channel]
     ch_names = [project.channels[c].name or f"ch{c}" for c in channels]
-    cand = candidate_table(project, p.n_jobs, lambda f, m: progress(0.15 * f, m))
+    cand = candidate_table(project, label_set, p.n_jobs, lambda f, m: progress(0.15 * f, m))
     table = select_patches(cand, labels_table(project, label_set.name, p.annotator), p.scope,
                            p.n_unlabelled, p.seed)
     names = feature_names(p, ch_names)
@@ -250,7 +252,7 @@ def run_supcon(project: Project, label_set: LabelSet, p: SupConParams, progress:
     classes = [c for c in label_set.class_names() if c != "/"]
 
     progress(0.0, "finding patches…")
-    cand = candidate_table(project, 8, lambda f, m: progress(0.05 * f, m))
+    cand = candidate_table(project, label_set, 8, lambda f, m: progress(0.05 * f, m))
     labels = labels_table(project, label_set.name, p.annotator)
     table = select_patches(cand, labels, "subset", p.n_unlabelled, p.seed)
     n_lab = int(table["label"].isin(classes).sum())

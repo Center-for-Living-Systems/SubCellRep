@@ -1,7 +1,7 @@
 # SubCellRep GUI
 
 Panel web app for the whole workflow: **Data → Label → Features → Train → Predict → Profile**.
-Code: `subcellrep_gui/` (`core/` has no UI imports, `ui/` is Panel). Last updated 2026-12-04.
+Code: `subcellrep_gui/` (`core/` has no UI imports, `ui/` is Panel). Last updated 2026-12-05.
 
 ## Run
 
@@ -30,8 +30,10 @@ A project is a folder with `project.yaml` plus everything the tabs write:
   predictions/<set>/                <source>__<model>.csv (every patch of every image)
 ```
 
-Label sets = one labelling task per main channel (own class names, own labels). Segmentation, patches and pixel size
-are shared.
+Label sets = one labelling task per main channel (own class names, own labels, own **mask ratio**: minimum fraction of a
+patch on the cell, e.g. 0.8 for actin; set in Label tab > Patch & segmentation settings, `LabelSet.mask_ratio`,
+`Project.patch_for(label_set)`). Segmentation, patch size and pixel size are shared. Recompute a set's features after
+changing its mask ratio (the patch grid changes).
 
 ## Tabs
 
@@ -56,6 +58,8 @@ Background jobs: `python -m subcellrep_gui.core.jobs <project> <label set> <kind
 - Classes with fewer labels than CV folds are left out of the CV.
 - Final models are fitted on all labels, so their agreement with labelled patches is in-sample. Judge by the CV numbers.
 - Panel text inputs commit on blur; code reads `value_input`.
+- The mask ratio rule keeps patches with coverage >= the value. Labels are keyed by patch position, so labelled patches
+  outside the new grid stay stored (they just stop showing).
 - Class colours follow class position (adhesion palette), so renamed classes keep their colour.
 
 ## Open issues

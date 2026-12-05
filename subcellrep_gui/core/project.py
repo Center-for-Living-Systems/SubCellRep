@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -62,6 +62,7 @@ class LabelSet:
     name: str
     channel: int
     classes: List[str] = field(default_factory=list)  # class names; index order = colour order
+    mask_ratio: Optional[float] = None  # min. fraction of a patch on the cell; None = the project's PatchSettings value
 
     def class_names(self) -> List[str]:
         return list(self.classes) or list(LABEL_OPTIONS)
@@ -158,6 +159,13 @@ class Project:
             if ls.name == (name or self.active_label_set):
                 return ls
         return None
+
+    def patch_for(self, label_set) -> PatchSettings:
+        """Patch settings of a label set (a ``LabelSet`` or its name): the project's, with the set's own mask ratio."""
+        ls = label_set if isinstance(label_set, LabelSet) else self.get_label_set(label_set or "")
+        if ls is not None and ls.mask_ratio is not None:
+            return replace(self.patch, mask_ratio=float(ls.mask_ratio))
+        return self.patch
 
     def seg_channel_index(self) -> Optional[int]:
         """Channel used for cell segmentation: explicit setting, else cell-mask role, else marker."""

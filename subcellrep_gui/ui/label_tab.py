@@ -137,7 +137,7 @@ class Labeller:
         seg_opts = {AUTO_SEG: None, **{n: i for i, n in enumerate(self.ch_names)}}
         self.f_ps = pn.widgets.IntInput(name="Patch size (px, set in Data tab)", value=s.patch_size,
                                         disabled=True, width=200)
-        self.f_ratio = pn.widgets.FloatInput(name="Mask ratio", value=s.mask_ratio, start=0, end=1, step=0.05, width=110)
+        self.f_ratio = pn.widgets.FloatInput(name="Mask ratio (this label set)", value=self.p.patch_for(self.label_set).mask_ratio, start=0, end=1, step=0.05, width=150)
         self.f_pad = pn.widgets.IntInput(name="Pad (px)", value=s.pad_size, start=0, width=100)
         self.f_seg = pn.widgets.Select(name="Segmentation channel", options=seg_opts, value=s.seg_channel, width=230)
         self.f_thr = pn.widgets.FloatInput(name="Seg threshold", value=s.seg_threshold, step=0.01, width=120)
@@ -223,7 +223,9 @@ class Labeller:
             pn.pane.Markdown("Patches are generated on the fly: segment the cell, lay a stride-`patch size` grid, "
                              "keep patches passing the three nested mask-coverage tests (as in patchprep). "
                              "Labels are keyed by patch position, so changing only the segmentation settings "
-                             "keeps existing labels."),
+                             "keeps existing labels. The **mask ratio** (minimum fraction of a patch that lies on the "
+                             "cell, e.g. 0.8 for >= 80 %) belongs to this label set; recompute its features after "
+                             "changing it."),
             title="Patch & segmentation settings", collapsed=True, width=560)
         importer = pn.Card(
             pn.Row(self.imp_file, pn.Column(pn.Spacer(height=18), self.imp_refresh)), self.imp_btn,
@@ -446,7 +448,7 @@ class Labeller:
             if img.shape[0] != len(self.ch_names):
                 raise ValueError(f"image has {img.shape[0]} channels but the project defines {len(self.ch_names)}")
             seg = cell_mask(self.p, relpath, img)
-            patches = candidate_patches(seg, self.p.patch)
+            patches = candidate_patches(seg, self.p.patch_for(self.label_set))
         except Exception as exc:  # noqa: BLE001 - show any failure to the user
             traceback.print_exc()
             self._set_status(f"Could not load <b>{relpath}</b>: {type(exc).__name__}: {exc}", "danger")
@@ -694,7 +696,8 @@ class Labeller:
     def _on_apply(self, _):
         s = self.p.patch
         old_geom = (s.patch_size, s.pad_size)
-        s.mask_ratio, s.pad_size = self.f_ratio.value, self.f_pad.value
+        self.label_set.mask_ratio = float(self.f_ratio.value)  # per label set; segmentation settings stay shared
+        s.pad_size = self.f_pad.value
         s.seg_channel, s.seg_threshold = self.f_seg.value, self.f_thr.value
         s.seg_close_size, s.seg_min_size_final = self.f_close.value, self.f_min.value
         s.random_pct = self.f_rand.value or 0.0
