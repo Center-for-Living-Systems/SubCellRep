@@ -8,5 +8,8 @@ version = "0.1.0"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["subcellae*"]
+include = ["subcellae*", "subcellrep_gui*"]
 exclude = ["results*", "logs*", "data*", "config*", "scripts*", "tests*"]
+
+[tool.setuptools.package-data]
+subcellrep_gui = ["data/*.csv"]
