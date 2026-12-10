@@ -10,6 +10,7 @@ Output : results/stage2_rebuild.pptx
 Usage:  python scripts/make_pptx_stage2_rebuild.py
 """
 from __future__ import annotations
+import os
 import json, sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from make_pptx_le_benchmark import (_prs, _blank, _txt, _slide_header, _add_fig,
 
 REPO = Path(__file__).resolve().parents[1]
 RES  = REPO / "results" / "stage2_rebuild"
-PREP = Path("/net/projects/CLS/lding/data/fa_data_analysis/labelling/stage2_rebuild")
+PREP = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis")) / "labelling" / "stage2_rebuild"
 OUT  = REPO / "results" / "stage2_rebuild.pptx"
 
 CV   = json.load(open(PREP / "adnoad_cv.json"))
@@ -369,6 +370,8 @@ def main():
         cm_pair_slide(prs, key, title)
     cv_design_slide(prs); cv_tables_slide(prs); cv_cross_slide(prs); cv_encoder_slide(prs)
     for run, desc in (("stage2_b1", "AE trained with B1 labels"), ("stage2_b2", "AE trained with B2 labels"), ("stage2", "AE trained with B1+B2 labels")):
+        cross_umap_slide(prs, run, desc)
+    for run, desc in (("cp", "CP features (embedding does not use labels)"), ("il", "ilastik features (embedding does not use labels)")):
         cross_umap_slide(prs, run, desc)
     for key, title in (("CP", "CP features"), ("IL", "ilastik features"), ("CP_IL", "CP+ilastik"), ("ConAE", "ConAE (unsupervised)"),
                        ("AE", "SupCon-AE (matching label arm)"), ("CP_IL_AE", "CP+ilastik+AE")):

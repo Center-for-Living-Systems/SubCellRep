@@ -6,6 +6,7 @@ Outputs (results/stage2_rebuild/):
   val_metrics.csv          per-run balanced accuracy + per-class recall
   cm_{run}.png             row-normalised val confusion matrix (counts in cells)
 """
+import os
 import warnings; warnings.filterwarnings("ignore")
 from pathlib import Path
 import matplotlib; matplotlib.use("Agg")
@@ -24,7 +25,7 @@ ap.add_argument("--feat", choices=["latent", "conae", "cp", "ilastik"], default=
 FEAT = ap.parse_args().feat
 PFX = "" if FEAT == "latent" else f"{FEAT}_"
 
-R   = Path("/net/projects/CLS/lding/data/fa_data_analysis/ae_results/contrastive_run")
+R   = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis")) / "ae_results" / "contrastive_run"
 OUT = Path(__file__).resolve().parents[1] / "results" / "stage2_rebuild"
 RUNS = ["stage2", "stage2_conf90", "stage2_b1", "stage2_b1_conf90", "stage2_b2", "stage2_b2_conf90", "whole"]
 ORDER = ["No adhesion", "Nascent Adhesion", "focal complex", "focal adhesion", "fibrillar adhesion"]
@@ -57,12 +58,12 @@ for m in RUNS:
     ax.imshow(cmn, cmap="Blues", vmin=0, vmax=1)
     for i in range(len(classes)):
         for j in range(len(classes)):
-            ax.text(j, i, f"{cmn[i, j]:.2f}\n(n={cm[i, j]})", ha="center", va="center", fontsize=16,
+            ax.text(j, i, f"{cmn[i, j]:.2f}\n(n={cm[i, j]})", ha="center", va="center", fontsize=11,
                     color="white" if cmn[i, j] > 0.55 else "black")
-    ax.set_xticks(range(len(classes))); ax.set_xticklabels([SHORT[c] for c in classes], rotation=30, ha="right", fontsize=18)
-    ax.set_yticks(range(len(classes))); ax.set_yticklabels([SHORT[c] for c in classes], fontsize=18)
-    ax.set_xlabel("predicted"); ax.set_ylabel("true (val split)")
-    ax.set_title(f"{FEAT} {m}: val bal. acc {r['bal_acc_val']:.3f}", fontsize=20)
+    ax.set_xticks(range(len(classes))); ax.set_xticklabels([SHORT[c] for c in classes], rotation=30, ha="right", fontsize=11)
+    ax.set_yticks(range(len(classes))); ax.set_yticklabels([SHORT[c] for c in classes], fontsize=11)
+    ax.set_xlabel("predicted", fontsize=11); ax.set_ylabel("true (val split)", fontsize=11)
+    ax.set_title(f"{FEAT} {m}: val bal. acc {r['bal_acc_val']:.3f}", fontsize=11)
     fig.tight_layout(); fig.savefig(OUT / f"cm_{PFX}{m}.png", dpi=200); plt.close(fig)
 
 df = pd.DataFrame(rows); df.to_csv(OUT / f"val_metrics{'' if FEAT == 'latent' else '_' + FEAT}.csv", index=False)

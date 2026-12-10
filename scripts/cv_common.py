@@ -1,9 +1,10 @@
 """Shared helpers for the B1-vs-B2 cross-validated embedding study (frame-grouped folds)."""
 from __future__ import annotations
+import os
 from pathlib import Path
 import numpy as np, pandas as pd
 
-DATA = Path("/net/projects/CLS/lding/data/fa_data_analysis")
+DATA = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis"))
 LAB  = DATA / "labelling"
 PREP = LAB / "stage2_rebuild"
 RUN  = DATA / "ae_results" / "contrastive_run"

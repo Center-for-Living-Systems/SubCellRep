@@ -3,7 +3,7 @@
 plot_cv_cm_b12.py
 
 Confusion matrices for B1+B2 training source only (2-row: test B1 / test B2),
-for CP, Ilastik, and SupCon-AE. Font size 14 throughout.
+for CP, Ilastik, and SupCon-AE. Font size 10 throughout.
 
 Outputs:
   results/cv_b1b2/cv_cm_b12_CP.png
@@ -35,7 +35,7 @@ FEAT_MAP = {
     "AE":  "AE_b12",
 }
 SRC = "B1+B2"
-FS = 14
+FS = 10
 
 for key, rep in FEAT_MAP.items():
     # Pool B1 and B2 test patches together

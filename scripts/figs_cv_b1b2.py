@@ -40,14 +40,14 @@ for key, (rep, arm_dep) in REPS.items():
             ax.imshow(cmn, cmap="Blues", vmin=0, vmax=1)
             for a in range(4):
                 for b in range(4):
-                    ax.text(b, a, f"{cmn[a, b]:.2f}\n({cm[a, b]})", ha="center", va="center", fontsize=16, color="white" if cmn[a, b] > 0.55 else "black")
-            ax.set_xticks(range(4)); ax.set_xticklabels([SHORT[c] for c in FA4], rotation=30, ha="right", fontsize=16)
-            ax.set_yticks(range(4)); ax.set_yticklabels([SHORT[c] for c in FA4], fontsize=16)
+                    ax.text(b, a, f"{cmn[a, b]:.2f}\n({cm[a, b]})", ha="center", va="center", fontsize=11, color="white" if cmn[a, b] > 0.55 else "black")
+            ax.set_xticks(range(4)); ax.set_xticklabels([SHORT[c] for c in FA4], rotation=30, ha="right", fontsize=11)
+            ax.set_yticks(range(4)); ax.set_yticklabels([SHORT[c] for c in FA4], fontsize=11)
             kind = "within" if src == test else ("cross" if src != "B1+B2" else "mixed")
-            ax.set_title(f"train {src} → test {test} ({kind})  bal.acc {balanced_accuracy_score(d.y, d.pred):.3f}", fontsize=18)
-            if j == 0: ax.set_ylabel("true", fontsize=18)
-            if i == 1: ax.set_xlabel("predicted", fontsize=18)
-    fig.suptitle(f"{key}: out-of-fold confusion matrices (frame-grouped 5-fold CV, seed 0)" + (" · encoder trained with the matching label arm" if arm_dep else ""), fontsize=22)
+            ax.set_title(f"train {src} → test {test} ({kind})  bal.acc {balanced_accuracy_score(d.y, d.pred):.3f}", fontsize=12)
+            if j == 0: ax.set_ylabel("true", fontsize=12)
+            if i == 1: ax.set_xlabel("predicted", fontsize=12)
+    fig.suptitle(f"{key}: out-of-fold confusion matrices (frame-grouped 5-fold CV, seed 0)" + (" · encoder trained with the matching label arm" if arm_dep else ""), fontsize=15)
     fig.tight_layout(); fig.savefig(OUT / f"cv_cm_{key.replace('+', '_')}.png", dpi=150); plt.close(fig)
 
 b1, b2 = load_fa4()

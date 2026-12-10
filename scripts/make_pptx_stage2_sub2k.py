@@ -48,7 +48,7 @@ def table(slide, rows, left, top, width, col_w, row_h=0.32, size=11, bold_first_
     return tb
 
 
-V = pd.read_csv(D / "val_metrics.csv")
+V = pd.read_csv(D / "val_metrics.csv", keep_default_na=False)
 SPLIT = pd.read_csv(D / "split_check.csv", index_col=0).same_val_patches
 get = lambda arm, feat, pool: V[(V.arm == arm) & (V.feat == feat) & (V.pool == pool)].iloc[0]
 
@@ -114,6 +114,22 @@ def umap_slide(prs, arm, run):
     _img(s, U / f"umap_{run}_sub2k.png", Inches(6.7), Inches(1.2), width=Inches(6.4))
 
 
+FEATS = {"cp": "CellProfiler features", "ilastik": "ilastik features"}
+
+
+def feat_slide(prs, feat, arm, run):
+    """Same layout as slide 5 of the stage-2 deck: UMAP (left) + val confusion matrix (right), for hand-crafted features."""
+    v = pd.read_csv(U / f"val_metrics_{feat}.csv").set_index("run").loc[run]
+    s = _blank(prs)
+    _slide_header(s, f"{FEATS[feat]}: Stage-2 pool (p≥0.5) · {arm} FA4 labels",
+                  f"pool 12,571 patches · val bal. acc {v.bal_acc_val:.3f} (train {v.bal_acc_train:.3f}) · n_val = {int(v.n_val)}")
+    _img(s, U / f"umap_{feat}_{run}.png", Inches(0.4), Inches(1.15), height=Inches(5.9))
+    _img(s, U / f"cm_{feat}_{run}.png", Inches(7.3), Inches(1.15), height=Inches(5.0))
+    _txt(s, "Left: UMAP of standardised features (same pool and UMAP settings as the SupCon-AE slides; labelled coloured, others grey). "
+            "Right: val-split confusion matrix, logreg on the features.",
+         Inches(0.5), Inches(7.1), Inches(12.3), Inches(0.3), size_pt=10, color=C_GREY)
+
+
 def takeaway_slide(prs):
     d = {a: get(a, "latent", "sub2k").bal_acc_val - get(a, "latent", "full").bal_acc_val for a in ARMS}
     better = [a for a in ARMS if d[a] > 0.03]; worse = [a for a in ARMS if d[a] < -0.03]
@@ -134,15 +150,35 @@ def takeaway_slide(prs):
         "To make this decisive: repeat with 3+ seeds and image-grouped CV, and try 500 / 5,000 unlabelled"], bullet_size=13)
 
 
+def section_slide(prs):
+    s = _blank(prs)
+    bg = s.shapes.add_shape(1, 0, 0, SW, SH); bg.fill.solid(); bg.fill.fore_color.rgb = C_HEAD; bg.line.fill.background()
+    _txt(s, "Addendum: sub2k test", Inches(0.8), Inches(2.4), Inches(11.5), Inches(1.0), bold=True, size_pt=36, color=C_WHITE)
+    _txt(s, "Stage-2 SupCon-AE trained on all labelled patches + 2,000 random unlabelled patches (vs the full 12,571 pool)",
+         Inches(0.8), Inches(3.5), Inches(11.5), Inches(0.8), size_pt=18, color=RGBColor(0xCA, 0xDC, 0xFC))
+
+
 def main():
-    prs = _prs()
-    title_slide(prs); design_slide(prs); results_slide(prs); recall_slide(prs)
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--append-to", help="existing .pptx to extend with the sub2k section")
+    ap.add_argument("--out", default=str(OUT))
+    a = ap.parse_args()
+    if a.append_to:
+        from pptx import Presentation
+        prs = Presentation(a.append_to); section_slide(prs); design_slide(prs)
+    else:
+        prs = _prs(); title_slide(prs); design_slide(prs)
+    results_slide(prs); recall_slide(prs)
     for arm, run in ARMS.items():
         cm_slide(prs, arm, run)
     for arm, run in ARMS.items():
         umap_slide(prs, arm, run)
+    for feat in FEATS:
+        for arm, run in ARMS.items():
+            feat_slide(prs, feat, arm, run)
     takeaway_slide(prs)
-    prs.save(OUT); print("saved", OUT, len(prs.slides), "slides")
+    prs.save(a.out); print("saved", a.out, len(prs.slides), "slides")
 
 
 if __name__ == "__main__":

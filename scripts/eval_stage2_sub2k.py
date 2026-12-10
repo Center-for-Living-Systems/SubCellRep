@@ -56,12 +56,12 @@ for arm, base in ARMS.items():
         fig, ax = plt.subplots(figsize=(5.2, 4.6)); ax.imshow(cmn, cmap="Blues", vmin=0, vmax=1)
         for i in range(4):
             for j in range(4):
-                ax.text(j, i, f"{cmn[i, j]:.2f}\n(n={cm[i, j]})", ha="center", va="center", fontsize=16,
+                ax.text(j, i, f"{cmn[i, j]:.2f}\n(n={cm[i, j]})", ha="center", va="center", fontsize=11,
                         color="white" if cmn[i, j] > 0.55 else "black")
-        ax.set_xticks(range(4)); ax.set_xticklabels([SHORT[c] for c in FA4], rotation=30, ha="right", fontsize=18)
-        ax.set_yticks(range(4)); ax.set_yticklabels([SHORT[c] for c in FA4], fontsize=18)
-        ax.set_xlabel("predicted"); ax.set_ylabel("true (val split)")
-        ax.set_title(f"AE {run}: val bal. acc {r['bal_acc_val']:.3f}", fontsize=18)
+        ax.set_xticks(range(4)); ax.set_xticklabels([SHORT[c] for c in FA4], rotation=30, ha="right", fontsize=11)
+        ax.set_yticks(range(4)); ax.set_yticklabels([SHORT[c] for c in FA4], fontsize=11)
+        ax.set_xlabel("predicted", fontsize=11); ax.set_ylabel("true (val split)", fontsize=11)
+        ax.set_title(f"AE {run}: val bal. acc {r['bal_acc_val']:.3f}", fontsize=11)
         fig.tight_layout(); fig.savefig(OUT / f"cm_{run}.png", dpi=200); plt.close(fig)
     split_ok[arm] = vals["full"] == vals["sub2k"]
     for feat in ("cp", "ilastik"):                       # same labelled patches + same split as the sub2k run

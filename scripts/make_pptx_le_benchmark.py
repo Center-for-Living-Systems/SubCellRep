@@ -14,6 +14,7 @@ Usage:
   python scripts/make_pptx_le_benchmark.py --out results/le_benchmark.pptx
 """
 from __future__ import annotations
+import os
 
 import argparse
 import io
@@ -36,10 +37,10 @@ from pptx.enum.text import PP_ALIGN
 # Paths
 # ---------------------------------------------------------------------------
 REPO_ROOT = Path(__file__).resolve().parents[1]
-EVAL_DIR  = Path("/net/projects/CLS/lding/data/fa_data_analysis/ae_results/features/eval_results")
+EVAL_DIR  = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis")) / "ae_results" / "features" / "eval_results"
 OUT_DIR   = REPO_ROOT / "results"
 
-DATA_ROOT  = Path("/net/projects/CLS/lding/data/fa_data_analysis")
+DATA_ROOT  = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis"))
 CP_CSV     = DATA_ROOT / "ae_results/features/cellprofiler/ds1.csv"
 IL_CSV     = DATA_ROOT / "ae_results/features/ilastik/ds1.csv"
 ANN_B2_CSV = DATA_ROOT / "labelling/vinc_combined_label_Annabel_20260816.csv"
