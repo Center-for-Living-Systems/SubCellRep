@@ -25,6 +25,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -49,7 +50,8 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
 REPO = Path(__file__).resolve().parents[1]
-R    = Path("/net/projects/CLS/lding/data/fa_data_analysis/ae_results/contrastive_run")
+DATA = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis"))
+R    = DATA / "ae_results" / "contrastive_run"
 OUT  = REPO / "results" / "stage2_rebuild"
 
 ORDER = ["No adhesion", "Nascent Adhesion", "focal complex", "focal adhesion", "fibrillar adhesion"]
@@ -58,7 +60,7 @@ COLORS = {"No adhesion": "#8e44ad", "Nascent Adhesion": "#1f77b4", "focal comple
 
 
 FEAT_CSV = {"cp": "cellprofiler", "ilastik": "ilastik"}
-FEAT_DIR = Path("/net/projects/CLS/lding/data/fa_data_analysis/ae_results/features")
+FEAT_DIR = DATA / "ae_results" / "features"
 
 
 def load_run(run: str, feat: str):

@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import matplotlib
@@ -27,7 +28,7 @@ import pandas as pd
 import umap
 
 REPO    = Path(__file__).resolve().parents[1]
-DATA    = Path("/net/projects/CLS/lding/data/fa_data_analysis")
+DATA    = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis"))
 PREP    = DATA / "labelling" / "stage2_rebuild"
 RUN_DIR = DATA / "ae_results" / "contrastive_run"
 OUT     = REPO / "results" / "stage2_rebuild"
@@ -38,6 +39,7 @@ COLORS = {"No adhesion": "#8e44ad", "Nascent Adhesion": "#1f77b4", "focal comple
 ORDER = {"stage2": FA4, "whole": ["No adhesion"] + FA4, "stage2_b1": FA4, "stage2_b2": FA4}
 for _m in ("stage2", "stage2_b1", "stage2_b2"):
     ORDER[_m + "_conf90"] = FA4
+    ORDER[_m + "_sub2k"] = FA4
 
 
 def main():

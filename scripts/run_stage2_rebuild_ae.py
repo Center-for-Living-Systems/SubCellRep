@@ -10,6 +10,9 @@ usual 128) on DS1 vinc ctrl+ycomp.
   --mode whole  : pool = all patches, supervised with No adhesion + 4 FA classes.
   --mode stage2_b1 / stage2_b2 : same pool as stage2, but supervised with only
                   the B1 (Margaret) or only the B2 (Annabel) FA4 labels.
+  --mode {stage2,stage2_b1,stage2_b2}_sub2k : p>=0.5 pool reduced to all labelled patches +
+                  2000 random unlabelled ones (every image kept) -- tests whether the huge unlabelled
+                  pool hurts the supervised latent.
   --mode {stage2,stage2_b1,stage2_b2}_conf90 : same, but pool restricted to
                   p(adhesion) >= 0.9 (stage2_pool_conf0.9.csv).
 
@@ -23,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -34,7 +38,7 @@ warnings.filterwarnings("ignore")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-DATA     = Path("/net/projects/CLS/lding/data/fa_data_analysis")
+DATA     = Path(os.environ.get("SUBCELLAE_DATA", "/net/projects/CLS/lding/data/fa_data_analysis"))   # override locally: export SUBCELLAE_DATA=/path/to/bundle/data
 PREP     = DATA / "labelling" / "stage2_rebuild"
 RUN_DIR  = DATA / "ae_results" / "contrastive_run"
 PATCHES  = DATA / "ae_results" / "patches" / "cio" / "vinc"
@@ -44,16 +48,40 @@ PATCH_DIR = {"control": PATCHES / "control" / "tiff_patches32_mr10",
 FA4 = ["Nascent Adhesion", "focal complex", "focal adhesion", "fibrillar adhesion"]
 LABEL_ORDER = {"stage2": FA4, "whole": ["No adhesion"] + FA4, "stage2_b1": FA4, "stage2_b2": FA4}
 SUFFIX = "_conf90"          # e.g. stage2_b1_conf90 -> stage2_b1 labels, p>=0.9 pool
+SUB = "_sub2k"              # e.g. stage2_sub2k -> all labelled + N_UNLAB random unlabelled (p>=0.5 pool)
+N_UNLAB = 2000
+SUB_SEED = 0
 POOL_FILE = {"": "stage2_pool.csv", SUFFIX: "stage2_pool_conf0.9.csv"}
 for _m in ("stage2", "stage2_b1", "stage2_b2"):
     LABEL_ORDER[_m + SUFFIX] = FA4
+    LABEL_ORDER[_m + SUB] = FA4
 B1_FILE = DATA / "labelling" / "labels_vinc_20260521.csv"
 B2_FILE = DATA / "labelling" / "vinc_combined_label_Annabel_20260911.csv"
 
 
+def subsample_pool(pool: pd.DataFrame, labelled: set, n_unlab: int, seed: int) -> pd.DataFrame:
+    """All labelled pool patches + n_unlab random unlabelled ones.
+
+    At least one unlabelled patch is kept for every image (group) that would otherwise vanish, so the
+    set of image groups -- and therefore the seed-42 grouped train/val split -- is identical to the full-pool run.
+    """
+    import re
+    grp = lambda f: re.sub(r"x\d+y\d+ps\d+\.tif$", "", f)          # condition_fNNNN
+    pool = pool.copy(); pool["grp"] = pool["filename"].map(grp)
+    lab = pool[pool["filename"].isin(labelled)]
+    unl = pool[~pool["filename"].isin(labelled)]
+    samp = unl.sample(n=min(n_unlab, len(unl)), random_state=seed)
+    missing = set(pool["grp"]) - set(lab["grp"]) - set(samp["grp"])
+    extra = unl[unl["grp"].isin(missing)].groupby("grp").sample(n=1, random_state=seed)
+    out = pd.concat([lab, samp, extra]).drop_duplicates("filename")
+    print(f"[sub2k] labelled {len(lab)} + unlabelled {len(samp)} (+{len(extra)} to keep every image) = {len(out)} "
+          f"of {len(pool)}; groups kept {out['grp'].nunique()}/{pool['grp'].nunique()}")
+    return out.drop(columns="grp")
+
+
 def load_labels(mode: str) -> pd.DataFrame:
     """filename (underscore), condition, label for the given mode."""
-    mode = mode.removesuffix(SUFFIX)
+    mode = mode.removesuffix(SUFFIX).removesuffix(SUB)
     if mode == "stage2_b1":
         b1 = pd.read_csv(B1_FILE)
         out = pd.DataFrame({"filename": b1["unique_ID"].str.replace("-f", "_f", n=1, regex=False),
@@ -87,6 +115,8 @@ def main():
     pool = None
     if args.mode != "whole":
         pool = pd.read_csv(PREP / POOL_FILE[SUFFIX if args.mode.endswith(SUFFIX) else ""])
+        if args.mode.endswith(SUB):
+            pool = subsample_pool(pool, set(labels["filename"]), N_UNLAB, SUB_SEED)
     result_dir = RUN_DIR / f"stage2_rebuild_{args.mode}"
     tmp = result_dir / "annotations"
     tmp.mkdir(parents=True, exist_ok=True)
