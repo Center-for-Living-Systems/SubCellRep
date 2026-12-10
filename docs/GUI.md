@@ -25,7 +25,7 @@ A project is a folder with `project.yaml` plus everything the tabs write:
   project.yaml                      channels, pixel size, patch settings, label sets, export_dir
   labels/sets/<set>/labels.sqlite   labels, one store per label set
   cache/masks/                      cached cell masks
-  features/<set>/                   handcrafted.csv, supcon.csv, *_umap.csv, *_phate.csv, supcon/ (AE run), hac/ (tree, thumbnails)
+  features/<set>/                   handcrafted.csv, supcon.csv, *_umap.csv, *_phate.csv, supcon/ (AE run), hac/ (tree, UMAP, thumbnails)
   models/<set>/<source>/<model>/    cv_summary.json, cv_predictions.csv, final_model.*, model_meta.json
   predictions/<set>/                <source>__<model>.csv (every patch of every image)
 ```
@@ -40,7 +40,7 @@ changing its mask ratio (the patch grid changes).
 | Tab | What it does | Code |
 |---|---|---|
 | **Data** | Pick a known dataset (`subcellrep_gui/data/datasets.csv`, user additions in `~/.subcellrep/user_datasets.csv`) or type a folder. Channels, pixel size, patch size, export folder. Picking a dataset whose project exists opens it. | `ui/data_tab.py`, `core/datasets.py`, `core/scan.py` |
-| **Label** | Patches generated on the fly (cell mask + grid). Click to label, double-click to remove. Editable class names (`/` = unused); *Find classes by clustering (HAC)…* in that card: dendrogram + example patches per cluster, name clusters, copy names into the class fields (`ui/hac_panel.py`, `core/hac.py`). `Uncertain…` button (multi-class). Random yellow-box patches to finish. Import / export CSV. | `ui/label_tab.py`, `core/labels.py`, `core/patches.py` |
+| **Label** | Patches generated on the fly (cell mask + grid). Click to label, double-click to remove. Editable class names (`/` = unused); *Find classes by clustering (HAC)…* in that card: dendrogram + example patches per cluster + UMAP coloured by cluster, name clusters, copy names into the class fields (`ui/hac_panel.py`, `core/hac.py`). `Uncertain…` button (multi-class). Random yellow-box patches to finish. Import / export CSV. | `ui/label_tab.py`, `core/labels.py`, `core/patches.py` |
 | **Features** | Handcrafted (intensity, Haralick, filters; all patches) and SupCon-AE (all labelled + N unlabelled). UMAP and PHATE plots. | `ui/features_tab.py`, `core/features.py`, `core/jobs.py` |
 | **Train** | 5-fold CV (grouped by image by default) then a final model on all labels. Handcrafted and SupCon latents: LightGBM / logistic regression / MLP. Direct CNN: ResNet-18 / EfficientNet-B0. Table + confusion matrix + per-fold scores. | `ui/train_tab.py`, `core/train.py` |
 | **Predict** | Model dropdown (best CV balanced accuracy first, ★). Predicted-class boxes in the Label tab's colours; outline = human label; confidence slider; click a patch for probabilities. | `ui/predict_tab.py`, `core/predict.py` |

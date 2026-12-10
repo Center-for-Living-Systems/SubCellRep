@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, List, Optional
 
+import numpy as np
 import panel as pn
 from bokeh.models import ColumnDataSource
 from bokeh.plotting import figure
@@ -119,7 +120,7 @@ class HacPanel:
             for w in (self.k, self.shuffle, self.apply_btn):
                 w.visible = False
             return
-        Z, emb, thumbs, keys = self._data
+        Z, emb, thumbs, keys, xy = self._data
         for w in (self.k, self.shuffle, self.apply_btn):
             w.visible = True
         k = int(self.k.value)
@@ -136,7 +137,8 @@ class HacPanel:
             png = pn.pane.PNG(montage_png(thumbs, [c["typical"], c["random"]]), height=ROW_H - 4, margin=0)
             rows.append(pn.Row(chip, self.name_inputs[i], png, height=ROW_H, margin=0))
         self.body[:] = [pn.Row(pn.pane.Bokeh(self._dendrogram(view, len(cl)), margin=0),
-                               pn.Column(*rows, margin=0, styles={"gap": "0px"}))]
+                               pn.Column(*rows, margin=0, styles={"gap": "0px"}),
+                               self._umap(cl, xy, len(cl)))]
 
     def _dendrogram(self, view, n: int):
         dmax = max(max(d) for d in view["dcoord"]) if view["dcoord"] else 1.0
@@ -150,6 +152,20 @@ class HacPanel:
         fig.grid.visible = False
         fig.outline_line_color = None
         return fig
+
+    def _umap(self, clusters, xy, n: int):
+        if xy is None:
+            return pn.pane.Markdown("*UMAP missing for this run: press “Cluster patches again”.*", width=300)
+        lab = np.zeros(len(xy), dtype=int)
+        for i, c in enumerate(clusters):
+            lab[c["members"]] = i
+        side = max(n * ROW_H + 30, 300)
+        fig = figure(width=side, height=side, toolbar_location=None, tools="", title="UMAP (colour = cluster)")
+        fig.scatter(xy[:, 0], xy[:, 1], size=4, alpha=0.7, line_color=None,
+                    color=[CLUSTER_COLORS[j % len(CLUSTER_COLORS)] for j in lab])
+        fig.axis.visible = False
+        fig.grid.visible = False
+        return pn.pane.Bokeh(fig, margin=0)
 
     def _on_apply(self, _):
         names = [(w.value_input or w.value or "").strip() for w in self.name_inputs]

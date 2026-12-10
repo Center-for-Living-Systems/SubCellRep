@@ -58,6 +58,9 @@ def run_hac(project: Project, ls: LabelSet, p: HacParams, progress: Progress) ->
     emb = PCA(n_components=min(p.n_pca, X.shape[1], len(X) - 1), random_state=p.seed).fit_transform(X)
     progress(0.1, f"Ward linkage of {len(emb)} patches…")
     Z = linkage(emb, method="ward")
+    progress(0.15, "UMAP of the patches…")
+    import umap
+    xy = umap.UMAP(n_components=2, n_neighbors=15, min_dist=0.1, random_state=p.seed).fit_transform(emb)
 
     ps = int(df["ps"].iloc[0])
     groups = list(df.groupby("image", sort=True))
@@ -77,6 +80,7 @@ def run_hac(project: Project, ls: LabelSet, p: HacParams, progress: Progress) ->
     out = hac_dir(project.output_dir, ls.name)
     np.save(out / "Z.npy", Z)
     np.save(out / "emb.npy", emb.astype(np.float32))
+    np.save(out / "umap.npy", xy.astype(np.float32))
     np.save(out / "thumbs.npy", thumbs)
     df[KEY].to_csv(out / "keys.csv", index=False)
     (out / "params.json").write_text(json.dumps(asdict(p)))
@@ -84,11 +88,12 @@ def run_hac(project: Project, ls: LabelSet, p: HacParams, progress: Progress) ->
 
 
 def load_hac(project_dir: str | Path, label_set: str):
-    """(Z, emb, thumbs, keys) of the last HAC run, or None."""
+    """(Z, emb, thumbs, keys, umap) of the last HAC run, or None (umap is None for runs made before it was added)."""
     d = hac_dir(project_dir, label_set)
     if not (d / "Z.npy").is_file():
         return None
-    return (np.load(d / "Z.npy"), np.load(d / "emb.npy"), np.load(d / "thumbs.npy"), pd.read_csv(d / "keys.csv"))
+    return (np.load(d / "Z.npy"), np.load(d / "emb.npy"), np.load(d / "thumbs.npy"), pd.read_csv(d / "keys.csv"),
+            np.load(d / "umap.npy") if (d / "umap.npy").is_file() else None)
 
 
 def cut_tree_view(Z: np.ndarray, emb: np.ndarray, k: int, n_typical: int = 8, n_random: int = 8,
