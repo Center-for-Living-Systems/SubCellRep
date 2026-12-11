@@ -373,12 +373,15 @@ class Labeller:
         return palette[i % len(palette)] if i >= 0 else UNLABELED_COLOR
 
     def _fill_class_names(self, names: list) -> str:
-        """Put cluster names into the class fields (the user then applies them with 'Apply class names')."""
+        """Put cluster names into the class fields and, if no labels would be renamed or lost, save them."""
         for i, w in enumerate(self.class_inputs):
-            w.value = names[i] if i < len(names) else "/"
-        return (f"Copied {len(names)} names into the class fields of the *Class names* card"
-                f"{' (unused slots set to `/`)' if len(names) < len(self.class_inputs) else ''}. "
-                "Click **Apply class names** there to save them.")
+            w.value = names[i] if i < len(names) else UNUSED_CLASS
+        n_labels = sum(self.store.count_label(o) for o in self.classes if o != UNUSED_CLASS)
+        if n_labels:
+            return (f"Copied the names into the class fields, but **{n_labels} labels are already saved** and applying "
+                    "would rename them: check the *Class names* card and click **Apply class names** there if you mean it.")
+        self._on_rename_classes(None)
+        return f"**Class names applied:** {self.class_msg.object}"
 
     def _on_rename_classes(self, _):
         new = [(w.value_input or w.value or "").strip() for w in self.class_inputs]
