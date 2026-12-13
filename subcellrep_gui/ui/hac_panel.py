@@ -6,9 +6,10 @@ Needs the handcrafted features (they need no labels); the panel offers to comput
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 import panel as pn
 from bokeh.models import ColumnDataSource
 from bokeh.plotting import figure
@@ -16,6 +17,7 @@ from bokeh.plotting import figure
 from ..core.features import feature_dir
 from ..core.hac import cut_tree_view, load_hac, montage_png
 from ..core.jobs import log_tail, read_status, start_job
+from ..core.labels import HAC_ANNOTATOR, UNUSED_CLASS
 from ..core.project import LabelSet, Project
 from .features_tab import JobPanel
 
@@ -26,9 +28,12 @@ MAX_CLASSES = 5  # class slots of a label set
 
 
 class HacPanel:
-    def __init__(self, project: Project, label_set: LabelSet, apply_names: Callable[[List[str]], str]):
-        """``apply_names(names)`` puts the names into the class fields and returns a message."""
-        self.p, self.ls, self._apply = project, label_set, apply_names
+    def __init__(self, project: Project, label_set: LabelSet, apply_names: Callable[[List[str]], str],
+                 save_labels: Callable[[List[str], pd.DataFrame], str]):
+        """``apply_names(names)`` puts the names into the class fields and returns a message;
+        ``save_labels(names, df)`` sets the class names and stores ``df`` (image, cx, cy, ps, label) as the labels of
+        the annotator ``HAC_ANNOTATOR``, returning a message."""
+        self.p, self.ls, self._apply, self._save = project, label_set, apply_names, save_labels
         self._data = None
         self._seed = 0
         self._last = {"handcrafted": "", "hac": ""}
@@ -40,6 +45,8 @@ class HacPanel:
         self.msg = pn.pane.Markdown("")
         self.apply_btn = pn.widgets.Button(name=f"Use these names as class names", button_type="primary", width=220,
                                            visible=False)
+        self.save_btn = pn.widgets.Button(name=f"Save clusters as labels ({HAC_ANNOTATOR})", button_type="success",
+                                          width=300, visible=False)
         self.body = pn.Column(sizing_mode="stretch_width")
         self.name_inputs: List[pn.widgets.TextInput] = []
         self.feat.button.width = self.run.button.width = 400
@@ -48,15 +55,21 @@ class HacPanel:
         self.k.param.watch(lambda e: self._draw(), "value_throttled")
         self.shuffle.on_click(self._on_shuffle)
         self.apply_btn.on_click(self._on_apply)
+        self.save_btn.on_click(self._on_save)
         self.view = pn.Column(
             pn.pane.Markdown(
                 "**Find classes by clustering.** Patches are grouped by their handcrafted features with "
                 "hierarchical clustering (Ward). Cut the tree into *k* clusters, look at the example patches "
                 "(top row: most typical, bottom row: random members), merge or split by changing *k*, name the "
-                f"clusters and copy the names into the class fields (first {MAX_CLASSES}). Nothing is labelled by this."),
+                f"clusters and copy the names into the class fields. Name a cluster `{UNUSED_CLASS}` to leave its patches unlabelled "
+                f"(at most {MAX_CLASSES} clusters can have a real name, so you can cut finer than {MAX_CLASSES} and keep "
+                f"only the clusters you want as classes). **Use these names** only copies the names. "
+                f"**Save clusters as labels** also stores every clustered patch of a named cluster as a label of the "
+                f"annotator `{HAC_ANNOTATOR}`: type that name in the Annotator box to see them, or pick it in the Train tab "
+                "to go on to training, prediction and profiling."),
             self.feat_info, self.feat.view(), self.run.view(),
             pn.Row(self.k, pn.Column(pn.Spacer(height=18), self.shuffle)), self.body,
-            pn.Row(self.apply_btn), self.msg, visible=False, sizing_mode="stretch_width",
+            pn.Row(self.apply_btn, self.save_btn), self.msg, visible=False, sizing_mode="stretch_width",
             styles={"border": "1px solid #ccd", "border-radius": "6px", "padding": "6px 12px"})
         self._cb = None
 
@@ -117,11 +130,11 @@ class HacPanel:
     def _draw(self):
         if self._data is None:
             self.body[:] = []
-            for w in (self.k, self.shuffle, self.apply_btn):
+            for w in (self.k, self.shuffle, self.apply_btn, self.save_btn):
                 w.visible = False
             return
         Z, emb, thumbs, keys, xy = self._data
-        for w in (self.k, self.shuffle, self.apply_btn):
+        for w in (self.k, self.shuffle, self.apply_btn, self.save_btn):
             w.visible = True
         k = int(self.k.value)
         old = [w.value_input or w.value for w in self.name_inputs]
@@ -167,14 +180,38 @@ class HacPanel:
         fig.grid.visible = False
         return pn.pane.Bokeh(fig, margin=0)
 
-    def _on_apply(self, _):
+    def _read_names(self) -> Tuple[Optional[List[str]], str]:
+        """(names per cluster, "") or (None, error). ``/`` marks a cluster that is not used and may repeat."""
         names = [(w.value_input or w.value or "").strip() for w in self.name_inputs]
+        used = [n for n in names if n != UNUSED_CLASS]
         if any(not n for n in names):
-            self.msg.object = "Give every cluster a name."
+            return None, f"Give every cluster a name (`{UNUSED_CLASS}` = not used)."
+        if len(set(used)) != len(used):
+            return None, "Cluster names must be unique (except `/`)."
+        if not used:
+            return None, f"At least one cluster needs a real name (not `{UNUSED_CLASS}`)."
+        if len(used) > MAX_CLASSES:
+            return None, (f"{len(used)} clusters have a name but a label set has {MAX_CLASSES} class slots: "
+                          f"rename {len(used) - MAX_CLASSES} of them to `{UNUSED_CLASS}` (or reduce *k*).")
+        return names, ""
+
+    def _on_apply(self, _):
+        names, err = self._read_names()
+        if names is None:
+            self.msg.object = err
             return
-        if len(set(names)) != len(names):
-            self.msg.object = "Cluster names must be unique."
+        self.msg.object = self._apply([n for n in names if n != UNUSED_CLASS])
+
+    def _on_save(self, _):
+        names, err = self._read_names()
+        if names is None or self._data is None:
+            self.msg.object = err or "Run the clustering first."
             return
-        self.msg.object = self._apply(names[:MAX_CLASSES]) + (
-            f" Only the first {MAX_CLASSES} clusters fit the class fields; reduce *k* to {MAX_CLASSES} to use all."
-            if len(names) > MAX_CLASSES else "")
+        Z, emb, _, keys, _ = self._data
+        clusters = cut_tree_view(Z, emb, len(names), seed=self._seed)["clusters"]
+        parts = []
+        for name, c in zip(names, clusters):
+            if name != UNUSED_CLASS:
+                parts.append(keys.iloc[np.sort(c["members"])].assign(label=name))
+        df = pd.concat(parts, ignore_index=True)
+        self.msg.object = self._save([n for n in names if n != UNUSED_CLASS], df)

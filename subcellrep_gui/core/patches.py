@@ -28,6 +28,9 @@ def load_image(input_dir: str | Path, relpath: str, file_type: str) -> np.ndarra
     if file_type == "czi":
         import czifile
         arr = czifile.imread(str(path))
+    elif file_type == "nd2":
+        from .scan import read_nd2
+        arr = read_nd2(path)
     elif file_type == "tif":
         import tifffile
         arr = tifffile.imread(str(path))
@@ -59,7 +62,7 @@ def cell_mask(project: Project, relpath: str, img: np.ndarray) -> np.ndarray:
     if ch is None or ch >= img.shape[0]:
         raise ValueError("No valid segmentation channel (set a marker or cell mask channel).")
     s = project.patch
-    cache = Path(project.output_dir) / "cache" / "masks" / (
+    cache = Path(project.output_dir) / "cache" / "masks" / project.cache_subdir / (
         relpath.replace("/", "__") + f".{_mask_key(ch, s)}.npy")
     if cache.is_file():
         return np.load(cache)

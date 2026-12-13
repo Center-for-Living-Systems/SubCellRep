@@ -14,6 +14,7 @@ from typing import Callable, List
 import numpy as np
 import pandas as pd
 
+from .labels import usable_files
 from .patches import candidate_patches, cell_mask, load_image
 from .predict import Predictor
 from .project import LabelSet, Project
@@ -38,13 +39,14 @@ def predictions_path(project_dir: str | Path, label_set: str, source: str, model
     return predictions_dir(project_dir, label_set) / f"{source}__{model}.csv"
 
 
-def run_predict(project: Project, ls: LabelSet, p: PredictParams, progress: Progress) -> Path:
-    """Predict all candidate patches of all images with the final model ``p.source/p.model``."""
-    pr = Predictor(project, ls, p.source, p.model)
-    files = list_files(project.input_dir, project.file_type, project.recursive)
+def predict_images(project: Project, ls: LabelSet, pr: Predictor, progress: Progress, lo: float = 0.0,
+                   hi: float = 1.0) -> pd.DataFrame:
+    """Predict all candidate patches of all images of ``project`` (progress is mapped to [lo, hi])."""
+    files = usable_files(project.output_dir, ls.name,
+                         list_files(project.input_dir, project.file_type, project.recursive))
     parts = []
     for i, rel in enumerate(files):
-        progress(i / len(files), f"image {i + 1}/{len(files)}: {Path(rel).name}")
+        progress(lo + (hi - lo) * i / len(files), f"image {i + 1}/{len(files)}: {Path(rel).name}")
         img = load_image(project.input_dir, rel, project.file_type)
         patches = candidate_patches(cell_mask(project, rel, img), project.patch_for(ls))
         if patches.empty:
@@ -58,8 +60,14 @@ def run_predict(project: Project, ls: LabelSet, p: PredictParams, progress: Prog
         parts.append(pd.concat([df, pd.DataFrame(proba, columns=[f"p_{c}" for c in pr.classes])], axis=1))
     if not parts:
         raise ValueError("No candidate patches found in any image.")
+    return pd.concat(parts, ignore_index=True)
+
+
+def run_predict(project: Project, ls: LabelSet, p: PredictParams, progress: Progress) -> Path:
+    """Predict all candidate patches of all images with the final model ``p.source/p.model``."""
+    pr = Predictor(project, ls, p.source, p.model)
     out = predictions_path(project.output_dir, ls.name, p.source, p.model)
-    pd.concat(parts, ignore_index=True).to_csv(out, index=False)
+    predict_images(project, ls, pr, progress).to_csv(out, index=False)
     return out
 
 

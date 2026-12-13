@@ -30,8 +30,18 @@ CREATE TABLE IF NOT EXISTS labels (
     PRIMARY KEY (image, cx, cy, ps, annotator)
 )"""
 
+_EXCL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS excluded_images (
+    image     TEXT NOT NULL PRIMARY KEY,
+    annotator TEXT NOT NULL,
+    ts        TEXT NOT NULL
+)"""
+
 UNCERTAIN = "Uncertain"  # label stored for 'I am not sure'; the classes it is confused between go in ``unsure``
 UNUSED_CLASS = "/"  # class name meaning "this class slot is not used" (hidden in the GUI, may repeat)
+
+HAC_ANNOTATOR = "HAC_handcraft"  # annotator name under which clusters of the class finder are saved as labels
+
 
 def _unsure_list(text: str) -> list:
     return json.loads(text) if text else []
@@ -74,6 +84,7 @@ class LabelStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.execute(_SCHEMA)
+            c.execute(_EXCL_SCHEMA)
             cols = [r[1] for r in c.execute("PRAGMA table_info(labels)")]
             if "unsure" not in cols:  # stores made before the 'Uncertain' option
                 c.execute("ALTER TABLE labels ADD COLUMN unsure TEXT NOT NULL DEFAULT ''")
@@ -90,6 +101,16 @@ class LabelStore:
                       (image, int(cx), int(cy), int(ps), label, annotator,
                        datetime.now().isoformat(timespec="seconds"),
                        json.dumps(list(unsure)) if unsure else ""))
+
+    def replace_annotator(self, annotator: str, rows: Sequence[Tuple[str, int, int, int, str]]) -> int:
+        """Delete all labels of ``annotator`` and store ``rows`` = (image, cx, cy, ps, label) in one transaction."""
+        ts = datetime.now().isoformat(timespec="seconds")
+        with self._conn() as c:
+            c.execute("DELETE FROM labels WHERE annotator=?", (annotator,))
+            c.executemany("INSERT OR REPLACE INTO labels (image, cx, cy, ps, label, annotator, ts, unsure) "
+                          "VALUES (?,?,?,?,?,?,?,'')",
+                          [(im, int(cx), int(cy), int(ps), lb, annotator, ts) for im, cx, cy, ps, lb in rows])
+        return len(rows)
 
     def get(self, image: str, cx: int, cy: int, ps: int, annotator: str) -> tuple[Optional[str], list]:
         """(label, unsure classes) of one patch, (None, []) if unlabelled."""
@@ -118,12 +139,30 @@ class LabelStore:
         with self._conn() as c:
             return [r[0] for r in c.execute("SELECT DISTINCT annotator FROM labels ORDER BY 1")]
 
-    def to_frame(self, annotator: Optional[str] = None) -> pd.DataFrame:
+    # -- images flagged "don't use this image" (bad quality) ------------------
+    def exclude_image(self, image: str, annotator: str) -> None:
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO excluded_images (image, annotator, ts) VALUES (?,?,?)",
+                      (image, annotator, datetime.now().isoformat(timespec="seconds")))
+
+    def include_image(self, image: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM excluded_images WHERE image=?", (image,))
+
+    def excluded_images(self) -> set:
+        with self._conn() as c:
+            return {r[0] for r in c.execute("SELECT image FROM excluded_images")}
+
+    def to_frame(self, annotator: Optional[str] = None, include_excluded: bool = False) -> pd.DataFrame:
+        """All labels (of ``annotator`` if given); labels on images flagged as unusable are left out by default."""
         q, args = "SELECT image, cx, cy, ps, label, annotator, ts, unsure FROM labels", ()
         if annotator:
             q, args = q + " WHERE annotator=?", (annotator,)
         with self._conn() as c:
-            return pd.read_sql_query(q + " ORDER BY image, cy, cx", c, params=args)
+            df = pd.read_sql_query(q + " ORDER BY image, cy, cx", c, params=args)
+        if not include_excluded and len(df):
+            df = df[~df["image"].isin(self.excluded_images())].reset_index(drop=True)
+        return df
 
     def count_label(self, label: str) -> int:
         with self._conn() as c:
@@ -159,3 +198,9 @@ class LabelStore:
             new = [mapping.get(n, n) for n in old if mapping.get(n, n) is not None]
             if new != old:
                 c.execute("UPDATE labels SET unsure=? WHERE rowid=?", (json.dumps(new) if new else "", rowid))
+
+
+def usable_files(project_dir: str | Path, label_set: str, files: Sequence[str]) -> list:
+    """``files`` without the images flagged "don't use this image" in this label set."""
+    bad = LabelStore(project_dir, label_set).excluded_images()
+    return [f for f in files if f not in bad]

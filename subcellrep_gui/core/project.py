@@ -22,7 +22,7 @@ from .labels import LABEL_OPTIONS
 SCHEMA_VERSION = 1
 PROJECT_FILENAME = "project.yaml"
 
-FILE_TYPES = ["czi", "tif", "npy"]
+FILE_TYPES = ["czi", "nd2", "tif", "npy"]
 CHANNEL_ROLES = ["marker", "cell mask", "other"]
 
 # Patch sizes (px) the pipeline supports, and the neighbourhoods (µm) offered in the GUI.
@@ -73,6 +73,20 @@ def generic_classes(n: int = 5) -> List[str]:
 
 
 @dataclass
+class TestSet:
+    """A new dataset the trained models are applied to (same channels, pixel size and patch settings as the project).
+
+    Its images are never labelled; features and predictions live under ``predictions/<label set>/test/<name>/``.
+    """
+    name: str
+    input_dir: str
+    file_type: str = "czi"
+    recursive: bool = True
+    n_files: int = 0
+    dataset_id: str = ""  # entry of the datasets list it was picked from ('' = custom folder)
+
+
+@dataclass
 class PatchSettings:
     """How raw images are turned into labelable patches (mirrors the patchprep pipeline).
 
@@ -105,6 +119,8 @@ class Project:
     export_dir: str = ""  # where CSV exports are written ('' = the project folder)
     label_sets: List[LabelSet] = field(default_factory=list)
     active_label_set: str = ""
+    test_sets: List[TestSet] = field(default_factory=list)  # new datasets to apply the models to (Predict tab)
+    cache_subdir: str = ""  # runtime only (never saved): separate mask cache for a test-set view
     n_files: int = 0
     created: str = ""
     modified: str = ""
@@ -118,6 +134,21 @@ class Project:
     @property
     def export_path(self) -> Path:
         return Path(self.export_dir) if self.export_dir else Path(self.output_dir)
+
+    def get_test_set(self, name: str) -> Optional[TestSet]:
+        return next((t for t in self.test_sets if t.name == name), None)
+
+    def test_view(self, test_set) -> "Project":
+        """Copy of the project whose images are those of a test set (same channels / patch / segmentation settings).
+
+        Models, features and the label store still resolve to this project's folder; only the image source
+        changes, and cell masks are cached apart from the training images' (``cache/masks/<cache_subdir>``).
+        """
+        ts = test_set if isinstance(test_set, TestSet) else self.get_test_set(test_set)
+        if ts is None:
+            raise ValueError(f"No test dataset {test_set!r} in this project.")
+        return replace(self, input_dir=ts.input_dir, file_type=ts.file_type, recursive=ts.recursive,
+                       n_files=ts.n_files, cache_subdir=f"test_{safe_set_name(ts.name) or 'set'}")
 
     def marker_channel(self) -> Optional[int]:
         """Index of the first channel with role 'marker', else None."""
@@ -214,6 +245,7 @@ class Project:
         self.modified = now
         data = asdict(self)
         data.pop("output_dir")  # the folder holding the file *is* the output dir
+        data.pop("cache_subdir")
         # atomic write: temp file in same dir, then rename
         fd, tmp = tempfile.mkstemp(dir=out, prefix=".project_", suffix=".tmp")
         try:
@@ -241,6 +273,8 @@ class Project:
         data["patch"] = PatchSettings(**{k: v for k, v in patch.items()
                                          if k in PatchSettings.__dataclass_fields__})
         data["label_sets"] = [LabelSet(**x) for x in data.get("label_sets") or []]
+        data["test_sets"] = [TestSet(**{k: v for k, v in x.items() if k in TestSet.__dataclass_fields__})
+                             for x in data.get("test_sets") or []]
         data["output_dir"] = str(Path(output_dir))
         known = set(cls.__dataclass_fields__)
         return cls(**{k: v for k, v in data.items() if k in known})

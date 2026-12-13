@@ -58,7 +58,11 @@ class PredictTab:
         self.body = pn.Column(sizing_mode="stretch_width")
         self.label_set.param.watch(lambda e: self._on_set(), "value")
         self.refresh.on_click(lambda _: self._on_set())
-        self.view[:] = [pn.Row(self.label_set, self.model_select, pn.Column(pn.Spacer(height=18), self.refresh)), self.body]
+        self.test_body = pn.Column(sizing_mode="stretch_width")
+        self.sections = pn.Tabs(("Training dataset", self.body), ("New dataset (test)", self.test_body),
+                                dynamic=True)
+        self.view[:] = [pn.Row(self.label_set, self.model_select, pn.Column(pn.Spacer(height=18), self.refresh)),
+                        self.sections]
         self._on_set()
 
     # -- label set / model ------------------------------------------------------------------
@@ -76,6 +80,9 @@ class PredictTab:
             self.body[:] = [pn.pane.Alert(
                 f"No trained model for label set `{ls.name}` yet. Run **Cross-validate & train final model** in the "
                 "**Train** tab.", alert_type="warning")]
+            self.test_body[:] = [pn.pane.Alert(
+                f"No trained model for label set `{ls.name}` yet. Train one in the **Train** tab first.",
+                alert_type="warning")]
             return
         self.model_select.options = {m["text"]: m["key"] for m in self.models}
         self.model_select.value = self.models[0]["key"]
@@ -83,10 +90,17 @@ class PredictTab:
         self.ui = _Canvas(self)
         self.body[:] = [self.ui.view]
         self.ui.start()
+        if hasattr(self, "test_panel"):
+            self.test_panel.close()
+        from .test_panel import TestPanel  # imported here: test_panel imports _Canvas from this module
+        self.test_panel = TestPanel(self)
+        self.test_body[:] = [self.test_panel.view]
 
     def _on_model(self):
         if hasattr(self, "ui"):
             self.ui.redraw()
+        if hasattr(self, "test_panel"):
+            self.test_panel.refresh()
 
     def predictor(self) -> Predictor:
         key = self.model_select.value
@@ -107,10 +121,15 @@ class PredictTab:
 class _Canvas:
     """Image browser with the prediction overlay (one per label set)."""
 
-    def __init__(self, tab: PredictTab):
-        self.tab, self.p, self.ls = tab, tab.p, tab._ls()
+    def __init__(self, tab, project: Optional[Project] = None, allow_human: bool = True):
+        """``tab`` supplies ``predictor()`` / ``proba()`` / ``_ls()``; ``project`` overrides the image source (a test
+        dataset view); ``allow_human`` False hides the human-label outline (a test dataset has no labels)."""
+        self.tab, self.p, self.ls = tab, project or tab.p, tab._ls()
         self.store = LabelStore(self.p.output_dir, self.ls.name)
         self.files = list_files(self.p.input_dir, self.p.file_type, self.p.recursive)
+        if project is None:  # training set: images flagged "don't use" have no predictions
+            bad = self.store.excluded_images()
+            self.files = [f for f in self.files if f not in bad]
         self.ch_names = [c.name or f"ch{c.index}" for c in self.p.channels]
         self.main_ch = self.ls.channel
         self.side_chs = [i for i in range(len(self.ch_names)) if i != self.main_ch]
@@ -125,7 +144,7 @@ class _Canvas:
         self.image_select = pn.widgets.Select(name="Image", width=470,
                                               options={f"{group_of(f) or '-'} | {Path(f).name}": f for f in self.files})
         self.prev_btn, self.next_btn = pn.widgets.Button(name="◀", width=45), pn.widgets.Button(name="▶", width=45)
-        names = self.store.annotators()
+        names = self.store.annotators() if allow_human else []
         self.human = pn.widgets.Select(name="Outline = human label of", options=[NO_LABELS] + names,
                                        value=names[0] if names else NO_LABELS, width=200)
         self.min_conf = pn.widgets.FloatSlider(name="Hide predictions below confidence", start=0, end=1, step=0.05,

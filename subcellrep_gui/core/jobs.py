@@ -1,6 +1,6 @@
 """Run feature jobs as detached processes so the web server stays responsive and a job outlives a page reload.
 
-    python -m subcellrep_gui.core.jobs <project dir> <label set> <handcrafted|supcon|train_handcrafted|train_supcon|train_cnn|predict|hac> '<params json>'
+    python -m subcellrep_gui.core.jobs <project dir> <label set> <handcrafted|supcon|train_handcrafted|train_supcon|train_cnn|predict|hac|test_features|test_predict> '<params json>'
 
 Progress is written to ``features/<label set>/status_<kind>.json`` (``models/<label set>/`` for train jobs, ``predictions/<label set>/`` for predict) and the log to ``<kind>.log``.
 """
@@ -20,16 +20,21 @@ from .features import (HandcraftedParams, SupConParams, feature_dir, run_handcra
 from .project import Project
 from .hac import HacParams, run_hac
 from .profile import PredictParams, predictions_dir, run_predict
+from .testset import TestParams, run_test_features, run_test_predict, test_dir
 from .train import TrainParams, models_dir, run_train
 
 KINDS = {"handcrafted": (HandcraftedParams, run_handcrafted), "supcon": (SupConParams, run_supcon),
          "train_handcrafted": (TrainParams, run_train), "train_supcon": (TrainParams, run_train),
-         "train_cnn": (TrainParams, run_train), "predict": (PredictParams, run_predict), "hac": (HacParams, run_hac)}
+         "train_cnn": (TrainParams, run_train), "predict": (PredictParams, run_predict), "hac": (HacParams, run_hac),
+         "test_features": (TestParams, run_test_features), "test_predict": (TestParams, run_test_predict)}
 REPO = Path(__file__).resolve().parents[2]
 
 
-def job_dir(project_dir: str, label_set: str, kind: str) -> Path:
-    """Folder of a job's status / log: ``features/<set>`` (feature jobs) or ``models/<set>`` (train jobs)."""
+def job_dir(project_dir: str, label_set: str, kind: str, sub: str = "") -> Path:
+    """Folder of a job's status / log: ``features/<set>`` (feature jobs), ``models/<set>`` (train jobs) or, for the
+    test-dataset jobs, ``predictions/<set>/test/<sub>`` (``sub`` = test dataset name)."""
+    if kind.startswith("test_"):
+        return test_dir(project_dir, label_set, sub)
     if kind == "predict":
         return predictions_dir(project_dir, label_set)
     return models_dir(project_dir, label_set) if kind.startswith("train_") else feature_dir(project_dir, label_set)
@@ -43,9 +48,9 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def read_status(project_dir: str, label_set: str, kind: str) -> dict:
+def read_status(project_dir: str, label_set: str, kind: str, sub: str = "") -> dict:
     """Status dict ({} if the job never ran); a job whose process died is reported as failed."""
-    path = job_dir(project_dir, label_set, kind) / f"status_{kind}.json"
+    path = job_dir(project_dir, label_set, kind, sub) / f"status_{kind}.json"
     if not path.is_file():
         return {}
     st = json.loads(path.read_text())
@@ -54,16 +59,16 @@ def read_status(project_dir: str, label_set: str, kind: str) -> dict:
     return st
 
 
-def log_tail(project_dir: str, label_set: str, kind: str, n: int = 12) -> str:
-    path = job_dir(project_dir, label_set, kind) / f"{kind}.log"
+def log_tail(project_dir: str, label_set: str, kind: str, n: int = 12, sub: str = "") -> str:
+    path = job_dir(project_dir, label_set, kind, sub) / f"{kind}.log"
     if not path.is_file():
         return ""
     return "\n".join(path.read_text(errors="replace").replace("\r", "\n").splitlines()[-n:])
 
 
 def start_job(project_dir: str, label_set: str, kind: str, params: dict) -> None:
-    fdir = job_dir(project_dir, label_set, kind)
-    if read_status(project_dir, label_set, kind).get("state") == "running":
+    fdir = job_dir(project_dir, label_set, kind, params.get("testset", ""))
+    if read_status(project_dir, label_set, kind, params.get("testset", "")).get("state") == "running":
         raise RuntimeError(f"A {kind} job is already running for this label set.")
     write_status(fdir, kind, state="running", progress=0.0, message="starting…", error="", pid=0,
                  started=datetime.now().isoformat(timespec="seconds"), finished="")
@@ -76,7 +81,7 @@ def start_job(project_dir: str, label_set: str, kind: str, params: dict) -> None
 
 def main(argv=None) -> int:
     project_dir, label_set, kind, params_json = (argv or sys.argv[1:])[:4]
-    fdir = job_dir(project_dir, label_set, kind)
+    fdir = job_dir(project_dir, label_set, kind, json.loads(params_json).get("testset", ""))
     write_status(fdir, kind, state="running", pid=os.getpid())
     params_cls, runner = KINDS[kind]
     last = [0.0]

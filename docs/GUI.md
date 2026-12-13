@@ -22,12 +22,13 @@ A project is a folder with `project.yaml` plus everything the tabs write:
 
 ```
 <project>/
-  project.yaml                      channels, pixel size, patch settings, label sets, export_dir
+  project.yaml                      channels, pixel size, patch settings, label sets, test_sets, export_dir
   labels/sets/<set>/labels.sqlite   labels, one store per label set
   cache/masks/                      cached cell masks
   features/<set>/                   handcrafted.csv, supcon.csv, *_umap.csv, *_phate.csv, supcon/ (AE run), hac/ (tree, UMAP, thumbnails)
   models/<set>/<source>/<model>/    cv_summary.json, cv_predictions.csv, final_model.*, model_meta.json
   predictions/<set>/                <source>__<model>.csv (every patch of every image)
+  predictions/<set>/test/<name>/    test dataset: patches.csv, features_*.csv, <source>__<model>.csv, status_/log of its jobs
 ```
 
 Label sets = one labelling task per main channel (own class names, own labels, own **mask ratio**: minimum fraction of a
@@ -39,15 +40,15 @@ changing its mask ratio (the patch grid changes).
 
 | Tab | What it does | Code |
 |---|---|---|
-| **Data** | Pick a known dataset (`subcellrep_gui/data/datasets.csv`, user additions in `~/.subcellrep/user_datasets.csv`) or type a folder. Channels, pixel size, patch size, export folder. Picking a dataset whose project exists opens it. | `ui/data_tab.py`, `core/datasets.py`, `core/scan.py` |
-| **Label** | Patches generated on the fly (cell mask + grid). Click to label, double-click to remove. Editable class names (`/` = unused); *Find classes by clustering (HAC)…* in that card: dendrogram + example patches per cluster + UMAP coloured by cluster, name clusters, copy names into the class fields (`ui/hac_panel.py`, `core/hac.py`). `Uncertain…` button (multi-class). Random yellow-box patches to finish. Import / export CSV. | `ui/label_tab.py`, `core/labels.py`, `core/patches.py` |
+| **Data** | File types: czi, nd2 (needs `pip install nd2`; Z max-projected), tif, npy. Pick a known dataset (`subcellrep_gui/data/datasets.csv`, user additions in `~/.subcellrep/user_datasets.csv`) or type a folder. Channels, pixel size, patch size, export folder. Picking a dataset whose project exists opens it. | `ui/data_tab.py`, `core/datasets.py`, `core/scan.py` |
+| **Label** | Patches generated on the fly (cell mask + grid). Click to label, double-click to remove. Editable class names (`/` = unused); *Find classes by clustering (HAC)…* in that card: dendrogram + example patches per cluster + UMAP coloured by cluster, name clusters, copy names into the class fields (`ui/hac_panel.py`, `core/hac.py`). A cluster named `/` is not used (its patches stay unlabelled, so k can exceed the 5 class slots); *Save clusters as labels* stores the clustered patches of the named clusters as labels of the annotator `HAC_handcraft` (`core/labels.HAC_ANNOTATOR`), so the usual Label > Train > Predict > Profile path works without manual labelling (Train: *Use labels from* `HAC_handcraft`). `Uncertain…` button (multi-class). Random yellow-box patches to finish. **Don't use this image** toggle (bad image): flags the image in the label set (`excluded_images` table in `labels.sqlite`, marked ✗ in the image list); it is then skipped by feature extraction, training labels (`LabelStore.to_frame`), prediction and profiles; click again to undo. Import / export CSV. | `ui/label_tab.py`, `core/labels.py`, `core/patches.py` |
 | **Features** | Handcrafted (intensity, Haralick, filters; all patches) and SupCon-AE (all labelled + N unlabelled). UMAP and PHATE plots. | `ui/features_tab.py`, `core/features.py`, `core/jobs.py` |
 | **Train** | 5-fold CV (grouped by image by default) then a final model on all labels. Handcrafted and SupCon latents: LightGBM / logistic regression / MLP. Direct CNN: ResNet-18 / EfficientNet-B0. Table + confusion matrix + per-fold scores. | `ui/train_tab.py`, `core/train.py` |
-| **Predict** | Model dropdown (best CV balanced accuracy first, ★). Predicted-class boxes in the Label tab's colours; outline = human label; confidence slider; click a patch for probabilities. | `ui/predict_tab.py`, `core/predict.py` |
-| **Profile** | Predicts all images with the chosen model automatically (saved, reused). Composition of each cell, of each group (mean ± SD, dots per cell), per-class histograms of cell fractions. Saves cell / group CSVs. | `ui/profile_tab.py`, `core/profile.py` |
+| **Predict** | Model dropdown (best CV balanced accuracy first, ★). Predicted-class boxes in the Label tab's colours; outline = human label; confidence slider; click a patch for probabilities. Second section **New dataset (test)** applies the selected model to images it was not trained on: (1) pick a known dataset or a folder, name it, *Check & save dataset* (must have the project's channel count; a pixel-size mismatch only warns; stored in `project.yaml` `test_sets`); (2) *Extract features* (handcrafted features with the training recipe / SupCon latents from the model's encoder / patch table for a CNN); (3) *Predict* (extracts features first if missing or older than the model); (4) the same image browser as for the training set, read from the saved CSV (no human-label outline: test images are unlabelled). | `ui/predict_tab.py`, `ui/test_panel.py`, `core/predict.py`, `core/testset.py` |
+| **Profile** | Predicts all images with the chosen model automatically (saved, reused). Composition of each cell, of each group (mean ± SD, dots per cell), per-class histograms of cell fractions. Saves cell / group CSVs. *Dataset* dropdown: training dataset, a test dataset (predicted automatically with the same model), or *Training + test* (groups prefixed with the dataset name, so both are compared in the same plots). | `ui/profile_tab.py`, `core/profile.py` |
 
 Background jobs: `python -m subcellrep_gui.core.jobs <project> <label set> <kind> '<params json>'`, kinds
-`handcrafted, supcon, train_handcrafted, train_supcon, train_cnn, predict, hac`. Status in `status_<kind>.json`, log in `<kind>.log`.
+`handcrafted, supcon, train_handcrafted, train_supcon, train_cnn, predict, hac, test_features, test_predict` (the two `test_*` kinds take `testset` in the params JSON and keep status / log in `predictions/<set>/test/<name>/`). Status in `status_<kind>.json`, log in `<kind>.log`.
 
 ## Things to know
 
@@ -78,7 +79,7 @@ Background jobs: `python -m subcellrep_gui.core.jobs <project> <label set> <kind
    - Use one place for the rule (`Project.export_path`) so Label, Profile and any later export agree.
 2. Label tab is slow to load on a remote connection (about 5 MB per image sent to the browser); side panels could be downsampled.
 3. The "Segmentation channel" dropdown in the Patch & segmentation card looked empty once; not investigated.
-4. Not built: predict-all-and-save from the Predict tab; control-vs-group classifier / PCA of compositions in Profile;
+4. Test-dataset support (Predict > New dataset, Profile dataset dropdown) was written without a GUI-capable environment on the dev machine: only `py_compile` was run, never clicked through in a browser. Test it first. Not built: predict-all-and-save from the Predict tab; control-vs-group classifier / PCA of compositions in Profile;
    Annabel's old labels (`scripts/convert_patch_labels_to_gui.py` output) are not imported into the real project yet.
 5. The Predict tab's model list updates only on project load or **Refresh models**.
 

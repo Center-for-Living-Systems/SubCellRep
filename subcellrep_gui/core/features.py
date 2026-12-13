@@ -28,7 +28,7 @@ from typing import Callable, List, Optional
 import numpy as np
 import pandas as pd
 
-from .labels import LabelStore
+from .labels import LabelStore, usable_files
 from .patches import candidate_patches, cell_mask, crop_patch, display_scale, load_image
 from .project import LabelSet, Project
 from .scan import list_files
@@ -114,7 +114,8 @@ def candidate_table(project: Project, label_set: LabelSet, n_jobs: int, progress
     """Candidate patches of every image, with the label set's own mask ratio."""
     from joblib import Parallel, delayed
     settings = project.patch_for(label_set)
-    files = list_files(project.input_dir, project.file_type, project.recursive)
+    files = usable_files(project.output_dir, label_set.name,
+                         list_files(project.input_dir, project.file_type, project.recursive))
     parts = []
     for i in range(0, len(files), max(n_jobs, 1) * 2):
         chunk = files[i:i + max(n_jobs, 1) * 2]

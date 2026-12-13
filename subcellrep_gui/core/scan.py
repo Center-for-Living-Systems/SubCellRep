@@ -12,6 +12,7 @@ import numpy as np
 
 EXTENSIONS = {
     "czi": (".czi",),
+    "nd2": (".nd2",),
     "tif": (".tif", ".tiff"),
     "npy": (".npy",),
 }
@@ -121,6 +122,30 @@ def _probe_czi(path: Path) -> ProbeResult:
     return ProbeResult(path.name, n_ch, h, w, names if len(names) == n_ch else [], px)
 
 
+def read_nd2(path: str | Path) -> np.ndarray:
+    """Nikon ND2 -> array with axes squeezed (needs ``pip install nd2``). Z stacks are max-projected."""
+    import nd2
+
+    with nd2.ND2File(str(path)) as f:
+        arr = np.asarray(f.asarray())
+        axes = "".join(f.sizes.keys())
+    if "Z" in axes and arr.ndim == len(axes):
+        arr = arr.max(axis=axes.index("Z"))
+    return arr
+
+
+def _probe_nd2(path: Path) -> ProbeResult:
+    import nd2
+
+    with nd2.ND2File(str(path)) as f:
+        sizes = dict(f.sizes)
+        names = [getattr(getattr(c, "channel", None), "name", "") or "" for c in (f.metadata.channels or [])]
+        vs = f.voxel_size()
+    n_ch = int(sizes.get("C", 1))
+    return ProbeResult(path.name, n_ch, int(sizes["Y"]), int(sizes["X"]),
+                       names if len(names) == n_ch else [], float(vs.x) if vs and vs.x else None)
+
+
 def _probe_tif(path: Path) -> ProbeResult:
     import tifffile
 
@@ -175,7 +200,7 @@ def _probe_npy(path: Path) -> ProbeResult:
     raise ValueError(f"Unsupported npy shape {arr.shape} in {path.name}")
 
 
-_PROBES = {"czi": _probe_czi, "tif": _probe_tif, "npy": _probe_npy}
+_PROBES = {"czi": _probe_czi, "nd2": _probe_nd2, "tif": _probe_tif, "npy": _probe_npy}
 
 
 def probe_file(input_dir: str | Path, filename: str, file_type: str) -> ProbeResult:
@@ -230,6 +255,8 @@ def load_preview(input_dir: str | Path, filename: str, file_type: str,
     if file_type == "czi":
         import czifile
         arr = czifile.imread(str(path))
+    elif file_type == "nd2":
+        arr = read_nd2(path)
     elif file_type == "tif":
         import tifffile
         arr = tifffile.imread(str(path))

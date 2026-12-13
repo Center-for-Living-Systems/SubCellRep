@@ -23,7 +23,7 @@ from bokeh.plotting import figure
 
 from subcellae.utils.label_colors import classification_label_to_color as FA_COLOR_MAP
 
-from ..core.labels import LABEL_OPTIONS, UNCERTAIN, UNUSED_CLASS, LabelStore, migrate_legacy_labels
+from ..core.labels import HAC_ANNOTATOR, LABEL_OPTIONS, UNCERTAIN, UNUSED_CLASS, LabelStore, migrate_legacy_labels
 from ..core.patches import (random_patch_rows, candidate_patches, cell_mask, crop_patch, display_scale,
                             load_image, to_uint8)
 from ..core.project import LabelSet, Project, generic_classes, safe_set_name
@@ -86,10 +86,11 @@ class Labeller:
         s = self.p.patch
         self.annotator = pn.widgets.TextInput(name="Annotator", placeholder="your name", width=170)
         self.image_select = pn.widgets.Select(
-            name="Image", width=470,
-            options={f"{group_of(f) or '-'} | {Path(f).name}": f for f in self.files})
+            name="Image", width=470, options=self._image_options())
         self.prev_btn = pn.widgets.Button(name="◀", width=45)
         self.next_btn = pn.widgets.Button(name="▶", width=45)
+        self.bad_btn = pn.widgets.Toggle(name="Don't use this image", button_type="danger", width=190)
+        self.bad_btn.param.watch(self._on_bad_toggle, "value")
         self.label_group = pn.widgets.RadioButtonGroup(
             options=self._button_options(), value=self.classes[self._first_used()], button_type="default")
         self._style_buttons()
@@ -120,7 +121,7 @@ class Labeller:
         self.unsure_cancel.on_click(self._on_unsure_cancel)
         self.class_delete = pn.widgets.Checkbox(name="Allow deleting the saved labels of classes I switch off (/)")
         self.class_msg = pn.pane.Markdown("")
-        self.hac = HacPanel(self.p, self.label_set, self._fill_class_names)
+        self.hac = HacPanel(self.p, self.label_set, self._fill_class_names, self._save_hac_labels)
         self.hac_show = pn.widgets.Checkbox(name="Find classes by clustering (HAC)…", value=False)
         self.hac_show.param.watch(lambda e: self.hac.set_visible(e.new), "value")
         self.count_md = pn.pane.Markdown("")
@@ -251,7 +252,8 @@ class Labeller:
             *self._head,
             pn.Row(self.annotator, self.image_select,
                    pn.Column(pn.Spacer(height=18), pn.Row(self.prev_btn, self.next_btn))),
-            pn.Row(pn.pane.HTML('<b style="line-height:2.2;">Active label:</b>', width=100), self.label_group),
+            pn.Row(pn.pane.HTML('<b style="line-height:2.2;">Active label:</b>', width=100), self.label_group,
+                   pn.Spacer(width=15), self.bad_btn),
             pn.Row(self.count_md, pn.Spacer(width=20), self.export_btn, pn.Spacer(width=10), self.show_mask),
             self.status, self.remind_msg, pn.Row(self.remind_back, self.remind_hide), width=780)
         cards = pn.Column(*self._cards, classes, importer, settings, width=580)
@@ -260,6 +262,38 @@ class Labeller:
             self.hac.view,
             pn.Row(pn.pane.Bokeh(self.canvas), pn.Spacer(width=30), right),
             sizing_mode="stretch_width")
+
+    # -- "don't use this image" (bad quality) ------------------------------
+    def _image_options(self) -> dict:
+        bad = self.store.excluded_images()
+        return {f"{'✗ ' if f in bad else ''}{group_of(f) or '-'} | {Path(f).name}": f for f in self.files}
+
+    def _sync_bad_btn(self):
+        bad = self.relpath in self.store.excluded_images()
+        self._bad_syncing = True
+        self.bad_btn.value = bad
+        self.bad_btn.name = "Image excluded (click to use it again)" if bad else "Don't use this image"
+        self._bad_syncing = False
+
+    def _on_bad_toggle(self, event):
+        if getattr(self, "_bad_syncing", False) or not self.relpath:
+            return
+        who = self._who()
+        if event.new and not who:
+            self._sync_bad_btn()
+            self._set_status("Enter your name (Annotator) first.", "warn")
+            return
+        if event.new:
+            self.store.exclude_image(self.relpath, who)
+            self._set_status(f"<b>{Path(self.relpath).name}</b> will be left out of features, training, "
+                             "prediction and profiles. Its existing labels are kept but ignored.", "warn")
+        else:
+            self.store.include_image(self.relpath)
+            self._set_status(f"<b>{Path(self.relpath).name}</b> is used again.", "ok")
+        self.bad_btn.name = "Image excluded (click to use it again)" if event.new else "Don't use this image"
+        cur = self.image_select.value
+        self.image_select.options = self._image_options()
+        self.image_select.value = cur
 
     # -- state helpers ---------------------------------------------------
     def _set_status(self, html: str, kind: str = "info"):
@@ -383,6 +417,27 @@ class Labeller:
         self._on_rename_classes(None)
         return f"**Class names applied:** {self.class_msg.object}"
 
+    def _save_hac_labels(self, names: list, df) -> str:
+        """Set the class names to the (used) cluster names and store the clustered patches as the labels of the
+        annotator ``HAC_ANNOTATOR`` (replacing its earlier labels)."""
+        want = list(names) + [UNUSED_CLASS] * (len(self.classes) - len(names))
+        if want != self.classes:
+            others = [a for a in self.store.annotators() if a != HAC_ANNOTATOR]
+            if others:
+                return (f"**Not saved.** The class names would change, which renames the labels of "
+                        f"{', '.join(others)} in this label set. Use a new label set for the clusters, or name the "
+                        "clusters like the existing classes.")
+            self._fill_class_names(names)
+            self._on_rename_classes(None)
+            if self.classes != want:
+                return f"**Not saved.** Could not set the class names: {self.class_msg.object}"
+        n = self.store.replace_annotator(HAC_ANNOTATOR, list(df[["image", "cx", "cy", "ps", "label"]].itertuples(index=False, name=None)))
+        counts = ", ".join(f"{k}: {v}" for k, v in df["label"].value_counts().items())
+        self._reload_labels()
+        return (f"Saved **{n}** labels as annotator `{HAC_ANNOTATOR}` ({counts}). Patches in `{UNUSED_CLASS}` clusters and "
+                f"patches outside the clustered subset stay unlabelled. Type `{HAC_ANNOTATOR}` in the Annotator box to see them; "
+                "in the Train tab choose it under *Use labels from*.")
+
     def _on_rename_classes(self, _):
         new = [(w.value_input or w.value or "").strip() for w in self.class_inputs]
         used = [n for n in new if n != UNUSED_CLASS]
@@ -478,6 +533,7 @@ class Labeller:
         for src in self.thumb_srcs:
             src.data = _img_data(np.zeros((ps, ps), np.uint8))
         self._reload_labels()
+        self._sync_bad_btn()
         self._set_status(f"{Path(relpath).name}: {len(patches)} candidate patches "
                          f"(cell covers {100 * (seg > 0).mean():.0f}% of the image).")
 

@@ -449,6 +449,7 @@ class DataTab:
         if old and Path(old.output_dir) == out:
             p.patch = old.patch  # keep mask/segmentation settings edited in the Label tab
             p.label_sets, p.active_label_set = old.label_sets, old.active_label_set
+            p.test_sets = old.test_sets  # new datasets registered in the Predict tab
         p.patch.patch_size = self._patch_size
         p.patch.neighborhood_um = float(self.neighborhood.value)
         problems = p.validate()

@@ -1,6 +1,7 @@
 """Tab 6: describe every cell by the composition of its patches, compare groups.
 
-Pick a model, predict all patches of the project (background job), then see
+Pick a model and a dataset (the training images, a test dataset added in the Predict tab, or both side by side),
+predict all patches (background job, reused afterwards), then see
   1. the composition of each cell (stacked bars + table): fraction of its patches in each class,
   2. the composition of each group (mean ± SD over its cells, every cell as a dot),
   3. per-class histograms of the cell fractions, groups overlaid.
@@ -23,7 +24,8 @@ from ..core.jobs import log_tail, read_status, start_job
 from ..core.labels import LABEL_OPTIONS
 from ..core.predict import available_models
 from ..core.profile import composition, group_summary, predictions_path
-from ..core.project import LabelSet, Project
+from ..core.project import LabelSet, Project, safe_set_name
+from ..core.testset import test_predictions_path
 from ..core.train import model_dir
 from .data_tab import AppState
 from .features_tab import JobPanel
@@ -36,7 +38,8 @@ class ProfileTab:
     def __init__(self, state: AppState):
         self.state = state
         self.view = pn.Column(sizing_mode="stretch_width", max_width=1250)
-        self._last_state = ""
+        self._last_state = {}
+        self._ds_names: list = []
         self._busy = False  # True while widgets are being set programmatically (their watchers must not redraw)
         state.param.watch(self._on_project, "project", onlychanged=False)
         self._on_project(None)
@@ -58,6 +61,7 @@ class ProfileTab:
         self.label_set = pn.widgets.Select(name="Label set", options=[ls.name for ls in p.label_sets],
                                            value=p.active_label_set, width=180)
         self.model_select = pn.widgets.Select(name="Model", width=560)
+        self.dataset = pn.widgets.Select(name="Dataset", width=330)
         self.refresh = pn.widgets.Button(name="↻ Refresh models", width=140)
         self.job = JobPanel("predict", "Re-predict all images", epochs_in_log=False)
         self.min_conf = pn.widgets.FloatSlider(name="Ignore predictions below confidence", start=0, end=0.95, step=0.05,
@@ -70,11 +74,13 @@ class ProfileTab:
         self.label_set.param.watch(lambda e: self._on_set(), "value")
         self.refresh.on_click(lambda _: self._on_set())
         self.model_select.param.watch(lambda e: self._on_model(), "value")
+        self.dataset.param.watch(lambda e: self._on_model(), "value")
         self.job.button.on_click(lambda _: self._start())
         self.min_conf.param.watch(lambda e: self._redraw(), "value_throttled")
         self.sort_by.param.watch(lambda e: self._redraw(), "value")
         self.export_btn.on_click(self._on_export)
-        self.view[:] = [pn.Row(self.label_set, self.model_select, pn.Column(pn.Spacer(height=18), self.refresh)),
+        self.view[:] = [pn.Row(self.label_set, self.model_select, self.dataset,
+                               pn.Column(pn.Spacer(height=18), self.refresh)),
                         self.note, self.job.view(), pn.Row(self.min_conf, self.sort_by), self.results,
                         pn.Row(self.export_btn), self.export_msg]
         self._on_set()
@@ -88,6 +94,15 @@ class ProfileTab:
             self.model_select.options = {m["text"]: m["key"] for m in self.models}
             if self.models:
                 self.model_select.value = self.models[0]["key"]
+            opts = {"Training dataset": "train"}
+            for t in p.test_sets:
+                opts[f"Test dataset: {t.name}"] = f"test:{t.name}"
+            for t in p.test_sets:
+                opts[f"Training + test: {t.name}"] = f"both:{t.name}"
+            self._ds_names = [t.name for t in p.test_sets]
+            keep = self.dataset.value if self.dataset.value in opts.values() else "train"
+            self.dataset.options = opts
+            self.dataset.value = keep
         finally:
             self._busy = False
         if not self.models:
@@ -100,6 +115,25 @@ class ProfileTab:
     def _key(self):
         return tuple(self.model_select.value.split("/")) if self.model_select.value else ("", "")
 
+    def _targets(self) -> list:
+        """What the chosen dataset needs: [(job kind, sub, job params, predictions csv, display name)]; training first."""
+        p, ls = self.p, self._ls()
+        src, name = self._key()
+        mode, _, test = (self.dataset.value or "train").partition(":")
+        out = []
+        if mode in ("train", "both"):
+            out.append(("predict", "", dict(source=src, model=name), predictions_path(p.output_dir, ls.name, src, name),
+                        "training"))
+        if mode in ("test", "both") and p.get_test_set(test):
+            out.append(("test_predict", test, dict(testset=test, source=src, model=name),
+                        test_predictions_path(p.output_dir, ls.name, test, src, name), test))
+        return out
+
+    def _stale(self, csv) -> bool:
+        src, name = self._key()
+        meta = model_dir(self.p.output_dir, self._ls().name, src, name) / "model_meta.json"
+        return csv.is_file() and meta.is_file() and meta.stat().st_mtime > csv.stat().st_mtime
+
     def _on_model(self):
         if self._busy:
             return
@@ -107,28 +141,31 @@ class ProfileTab:
         src, name = self._key()
         if not src:
             return
-        f = predictions_path(p.output_dir, ls.name, src, name)
-        meta = model_dir(p.output_dir, ls.name, src, name) / "model_meta.json"
         self.export_msg.object = ""
-        stale = f.is_file() and meta.is_file() and meta.stat().st_mtime > f.stat().st_mtime
-        if f.is_file() and not stale:
+        if not self._targets():
+            self._clear()
+            self.note.object = "This dataset is no longer in the project."
+            return
+        todo = [(t, self._stale(t[3])) for t in self._targets() if not t[3].is_file() or self._stale(t[3])]
+        if not todo:
             self.note.object = "Using the saved predictions of this model."
             self._draw()
-        else:  # predict automatically: nothing to do by hand
+        else:  # predict automatically (one dataset at a time): nothing to do by hand
             self._clear()
-            if read_status(p.output_dir, ls.name, "predict").get("state") == "running":
-                self.note.object = "Another prediction is still running; this model follows when it is done."
+            (kind, sub, params, _, label), stale = todo[0]
+            if any(read_status(p.output_dir, ls.name, k, s_).get("state") == "running" for k, s_, *_ in self._targets()):
+                self.note.object = "A prediction is still running; this view follows when it is done."
             else:
-                self.note.object = ("The model was retrained since its predictions were made: predicting again…"
-                                    if stale else "No predictions for this model yet: predicting all images…")
-                self._start()
+                self.note.object = (f"The model was retrained since its predictions on **{label}** were made: predicting again…"
+                                    if stale else f"No predictions of this model on **{label}** yet: predicting all images…")
+                self._start(todo[0][0])
         self._poll()
 
-    def _start(self):
+    def _start(self, target=None):
         p, ls = self.p, self._ls()
-        src, name = self._key()
+        kind, sub, params, _, _ = target or self._targets()[-1]  # the button re-predicts the newest dataset (the test set if any)
         try:
-            start_job(p.output_dir, ls.name, "predict", dict(source=src, model=name))
+            start_job(p.output_dir, ls.name, kind, params)
         except RuntimeError as exc:
             self.job.msg.object = f"⚠ {exc}"
             return
@@ -138,12 +175,23 @@ class ProfileTab:
         if self.p is None or not hasattr(self, "label_set"):
             return
         p, ls = self.p, self._ls()
-        if not ls:
+        if not ls or not self.model_select.value:
             return
-        st = read_status(p.output_dir, ls.name, "predict")
-        self.job.show(st, log_tail(p.output_dir, ls.name, "predict") if st.get("state") in ("running", "failed") else "")
-        finished = st.get("state") in ("done", "failed") and self._last_state == "running"
-        self._last_state = st.get("state", "")  # before _on_model, which polls again
+        if [t.name for t in p.test_sets] != self._ds_names:  # a test dataset was added / removed in the Predict tab
+            self._on_set()
+            return
+        targets = self._targets()
+        if not targets:
+            return
+        sts = {(k, s_): read_status(p.output_dir, ls.name, k, s_) for k, s_, *_ in targets}
+        shown = next(((k, s_) for (k, s_), st in sts.items() if st.get("state") == "running"), None) or \
+            (targets[-1][0], targets[-1][1])
+        st = sts[shown]
+        self.job.show(st, log_tail(p.output_dir, ls.name, shown[0], sub=shown[1]) if st.get("state") in ("running", "failed") else "")
+        finished = False
+        for key, s in sts.items():
+            finished |= s.get("state") in ("done", "failed") and self._last_state.get(key) == "running"
+            self._last_state[key] = s.get("state", "")  # before _on_model, which polls again
         if finished:
             self._on_model()
 
@@ -164,10 +212,17 @@ class ProfileTab:
     def _draw(self):
         p, ls = self.p, self._ls()
         src, name = self._key()
-        f = predictions_path(p.output_dir, ls.name, src, name)
-        if not f.is_file():
+        targets = self._targets()
+        if not targets or not all(t[3].is_file() for t in targets):
             return
-        pred = pd.read_csv(f, low_memory=False).fillna({"group": ""})
+        parts = []
+        for t in targets:
+            d = pd.read_csv(t[3], low_memory=False).fillna({"group": ""})
+            if len(targets) > 1:  # compare mode: tell the datasets apart (same image paths / group names may recur)
+                d["image"] = f"{t[4]}/" + d["image"]
+                d["group"] = f"{t[4]} | " + d["group"].replace("", "-")
+            parts.append(d)
+        pred = pd.concat(parts, ignore_index=True)
         classes = [c[2:] for c in pred.columns if c.startswith("p_")]
         comp = composition(pred, classes, self.min_conf.value)
         groups = sorted(comp["group"].unique())
@@ -275,7 +330,9 @@ class ProfileTab:
     def _on_export(self, _):
         p, ls = self.p, self._ls()
         src, name = self._key()
-        base = p.export_path / f"profile_{ls.name}_{src}_{name}"
+        tag = (self.dataset.value or "train").replace(":", "_")
+        suffix = "" if tag == "train" else f"_{safe_set_name(tag) or tag}"
+        base = p.export_path / f"profile_{ls.name}_{src}_{name}{suffix}"
         try:
             base.parent.mkdir(parents=True, exist_ok=True)
             self._comp.to_csv(f"{base}_cells.csv", index=False)

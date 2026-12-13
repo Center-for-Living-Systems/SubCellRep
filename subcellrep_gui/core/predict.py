@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
@@ -50,8 +50,12 @@ def normalised(img: np.ndarray) -> np.ndarray:
 
 
 class Predictor:
-    def __init__(self, project: Project, ls: LabelSet, source: str, model: str):
+    def __init__(self, project: Project, ls: LabelSet, source: str, model: str, feature_csv: Optional[Path] = None):
+        """``feature_csv``: precomputed features of the images to predict (handcrafted features or SupCon latents,
+        columns ``image, cx, cy, ps, <features>``); default for handcrafted is the training table. Patches missing
+        from it are computed on the fly."""
         self.project, self.ls, self.source, self.model_name = project, ls, source, model
+        self.feature_csv = Path(feature_csv) if feature_csv else None
         self.dir = model_dir(project.output_dir, ls.name, source, model)
         self.meta = json.loads((self.dir / "model_meta.json").read_text())
         self.classes: List[str] = self.meta["classes"]
@@ -84,7 +88,8 @@ class Predictor:
                          for r in patches.itertuples()]).astype(np.float32)
 
     def _handcrafted(self, relpath: str, patches: pd.DataFrame) -> np.ndarray:
-        f = feature_dir(self.project.output_dir, self.ls.name) / "handcrafted.csv"
+        fdir = feature_dir(self.project.output_dir, self.ls.name)
+        f = self.feature_csv or fdir / "handcrafted.csv"
         want = patches[["cx", "cy", "ps"]].assign(image=relpath)[KEY].reset_index(drop=True)
         have = _feature_table(str(f), f.stat().st_mtime) if f.is_file() else pd.DataFrame(columns=KEY + self.cols)
         have = have[have["image"] == relpath]
@@ -92,7 +97,7 @@ class Predictor:
         miss = X[self.cols[0]].isna().to_numpy()
         if miss.any():  # patches that were not in the feature table (e.g. after changing the segmentation)
             hp = HandcraftedParams(**{k: v for k, v in json.loads(
-                (f.parent / "handcrafted_params.json").read_text()).items() if k in HandcraftedParams.__dataclass_fields__})
+                (fdir / "handcrafted_params.json").read_text()).items() if k in HandcraftedParams.__dataclass_fields__})
             channels = hp.channels or [self.ls.channel]
             names = feature_names(hp, [self.project.channels[c].name or f"ch{c}" for c in channels])
             rows = want[miss]
@@ -100,6 +105,24 @@ class Predictor:
             new.columns = names
             X.loc[miss, self.cols] = new[self.cols].to_numpy()
         return np.nan_to_num(X[self.cols].to_numpy(dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+
+    def latents(self, relpath: str, norm: np.ndarray, patches: pd.DataFrame) -> np.ndarray:
+        """SupCon-AE latents (n, latent_dim) of the patches; read from ``feature_csv`` where present."""
+        import torch
+        idx = [int(c[2:]) for c in self.cols]
+        z = np.full((len(patches), len(idx)), np.nan)
+        if self.feature_csv is not None and self.feature_csv.is_file():
+            want = patches[["cx", "cy", "ps"]].assign(image=relpath)[KEY].reset_index(drop=True)
+            have = _feature_table(str(self.feature_csv), self.feature_csv.stat().st_mtime)
+            have = have[have["image"] == relpath]
+            z = want.merge(have[KEY + self.cols], on=KEY, how="left")[self.cols].to_numpy(dtype=np.float64)
+        miss = np.isnan(z).any(axis=1)
+        if miss.any():
+            x = torch.from_numpy(self._patches(norm, patches[miss], self.ls.channel))[:, None]
+            with torch.no_grad():
+                full = np.concatenate([self.ae(x[i:i + 512])[1].numpy() for i in range(0, len(x), 512)])
+            z[miss] = full[:, idx]
+        return z
 
     # -- prediction -------------------------------------------------------------------------
     def predict(self, relpath: str, img: np.ndarray, patches: pd.DataFrame) -> np.ndarray:
@@ -112,13 +135,8 @@ class Predictor:
             return predict_proba_full(self.clf, self._handcrafted(relpath, patches), n_cls)
         norm = normalised(img)
         if self.source == "supcon":
-            import torch
             from .train import predict_proba_full
-            x = torch.from_numpy(self._patches(norm, patches, self.ls.channel))[:, None]
-            with torch.no_grad():
-                z = np.concatenate([self.ae(x[i:i + 512])[1].numpy() for i in range(0, len(x), 512)])
-            idx = [int(c[2:]) for c in self.cols]
-            return predict_proba_full(self.clf, z[:, idx].astype(np.float64), n_cls)
+            return predict_proba_full(self.clf, self.latents(relpath, norm, patches).astype(np.float64), n_cls)
         from .train import predict_cnn
         ck = self.ck
         return predict_cnn(self.net.to(_dev()), self._patches(norm, patches, ck["channel"]), ck["img_size"],
