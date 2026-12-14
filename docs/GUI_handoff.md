@@ -21,3 +21,11 @@ panel, torch, timm, lightgbm, umap, phate, czifile, tifffile (and `pip install n
   (czi vs nd2) is guessed right. Adjust the paths to your local mount.
 - Label tab: flag an image, confirm ✗ shows, labels on it vanish from Export / counts used by Train, unflag restores.
 - Open issue list (export path) is in `docs/GUI.md`.
+
+## Update 2026-12-13 (local GPU workstation session)
+- Fixed/added: per-class colours, nd2 stage positions as images (`file.nd2#pNNN`), SQLite fallback to `~/.subcellrep/label_stores/`
+  when the project is on a CIFS share (`/mnt/p`: SQLite cannot lock there), import with the file's class names, stale-project
+  fix when picking a dataset, generic class names for new projects. Details: `docs/GUI.md` "Added 2026-12-13".
+- Start with `--project <dir>` to open a given project; otherwise the latest project under `fa_projects` opens.
+- Still never clicked through in a browser: the New dataset (test) panel, the nd2 dataset flow, colour pickers.
+- Annabel's DS1 labels for import: `fa_projects/pax_0311/labels_import_vinc_combined_label_Annabel_20260911.csv`.
