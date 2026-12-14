@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import sqlite3
 from datetime import datetime
@@ -50,10 +52,45 @@ def _unsure_list(text: str) -> list:
 Key = Tuple[int, int, int]  # (cx, cy, ps)
 
 
+LOCAL_STORES = Path.home() / ".subcellrep" / "label_stores"
+
+
+@functools.lru_cache(maxsize=64)
+def _sqlite_works(folder: str) -> bool:
+    """False where SQLite cannot take its file locks (typically a CIFS/SMB network mount: 'database is locked')."""
+    probe = Path(folder) / ".sqlite_lock_test"
+    try:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(probe, timeout=1)
+        try:
+            con.execute("CREATE TABLE IF NOT EXISTS t (a)")
+            con.commit()
+        finally:
+            con.close()
+        return True
+    except (sqlite3.Error, OSError):
+        return False
+    finally:
+        for f in Path(folder).glob(".sqlite_lock_test*"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
 def store_path(project_dir: str | Path, label_set: str = "") -> Path:
-    """``labels/sets/<label_set>/labels.sqlite``; the pre-label-set location when no set is given."""
+    """``labels/sets/<label_set>/labels.sqlite``; the pre-label-set location when no set is given.
+
+    If the project folder is on a file system where SQLite cannot lock files, the store lives on this computer in
+    ``~/.subcellrep/label_stores/<project folder name>_<hash of its path>/`` instead (export CSVs still go to the project).
+    """
     base = Path(project_dir) / "labels"
-    return base / "sets" / label_set / "labels.sqlite" if label_set else base / "labels.sqlite"
+    path = base / "sets" / label_set / "labels.sqlite" if label_set else base / "labels.sqlite"
+    if (path.is_file() and path.stat().st_size > 0) or _sqlite_works(str(base)):
+        return path
+    key = hashlib.sha1(str(Path(project_dir).resolve()).encode()).hexdigest()[:8]
+    local = LOCAL_STORES / f"{Path(project_dir).name}_{key}"
+    return local / "sets" / label_set / "labels.sqlite" if label_set else local / "labels.sqlite"
 
 
 def migrate_legacy_labels(project_dir: str | Path, label_set: str) -> bool:

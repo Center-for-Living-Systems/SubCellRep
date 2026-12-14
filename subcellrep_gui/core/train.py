@@ -31,6 +31,7 @@ import pandas as pd
 from .features import KEY, feature_dir, labels_table, normalised_image
 from .patches import crop_patch
 from .project import LabelSet, Project
+from .scan import split_position
 
 Progress = Callable[[float, str], None]
 
@@ -302,7 +303,8 @@ def run_train(project: Project, ls: LabelSet, p: TrainParams, progress: Progress
         if table["label"].nunique() < 2:
             raise ValueError("Fewer than 2 classes have features.")
     y = table["label"].map(cls_idx).to_numpy()
-    groups = table["image"].to_numpy() if p.group_by_image else None
+    # all positions of a multi-position file (nd2) count as one image: neighbouring fields of view are not independent
+    groups = table["image"].map(lambda r: split_position(r)[0]).to_numpy() if p.group_by_image else None
     fold = make_folds(y, groups, p.n_folds, p.seed)
     n_fits = len(models) * (p.n_folds + 1)
     unit_epochs = p.epochs if p.source == "cnn" else 1

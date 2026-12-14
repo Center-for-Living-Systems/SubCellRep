@@ -202,8 +202,7 @@ class ProfileTab:
             w.visible = False
 
     def _color(self, cls: str, classes: List[str]) -> str:
-        palette = [FA_COLOR_MAP[n] for n in LABEL_OPTIONS]
-        return palette[self._ls().class_names().index(cls) % len(palette)] if cls in self._ls().class_names() else "#888"
+        return self._ls().color_of(cls)
 
     def _redraw(self):
         if not self._busy:

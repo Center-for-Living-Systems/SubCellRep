@@ -218,11 +218,10 @@ class _Canvas:
 
     # -- colours -----------------------------------------------------------------------------------
     def _color(self, label: str) -> str:
-        palette = [FA_COLOR_MAP[n] for n in LABEL_OPTIONS]
         if label == UNCERTAIN:
             return FA_COLOR_MAP[UNCERTAIN]
         i = self.classes.index(label) if label in self.classes else -1
-        return palette[i % len(palette)] if i >= 0 else UNLABELED_COLOR
+        return self.ls.slot_colors(len(self.classes))[i] if i >= 0 else UNLABELED_COLOR
 
     # -- loading / drawing --------------------------------------------------------------------------
     def _step(self, d: int):

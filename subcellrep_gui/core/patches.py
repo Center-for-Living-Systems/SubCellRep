@@ -24,13 +24,15 @@ from .project import PatchSettings, Project
 
 def load_image(input_dir: str | Path, relpath: str, file_type: str) -> np.ndarray:
     """Load one image as float32 (C, H, W)."""
-    path = Path(input_dir) / relpath
+    from .scan import split_position
+    name, pos = split_position(relpath)
+    path = Path(input_dir) / name
     if file_type == "czi":
         import czifile
         arr = czifile.imread(str(path))
     elif file_type == "nd2":
         from .scan import read_nd2
-        arr = read_nd2(path)
+        arr = read_nd2(path, pos)
     elif file_type == "tif":
         import tifffile
         arr = tifffile.imread(str(path))

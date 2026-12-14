@@ -183,6 +183,10 @@ class DataTab:
         self.dataset_info.object = note
         self._scan = None
         path, err = self._project_dir()
+        if self.state.project is not None and (err or not Project.exists(path)):
+            # the open project belongs to another dataset: close it so the other tabs and the patch-size lock follow this one
+            self.state.project = None
+            self._lock_patch(None)
         if not err and Project.exists(path):  # a project for this dataset already exists: continue it
             self._on_open(None)
             if self.state.project is not None and Path(self.state.project.output_dir).name == d.dataset_id:
@@ -317,6 +321,7 @@ class DataTab:
         try:
             if not Project.exists(out):
                 self.state.project = None
+                self._lock_patch(None)
                 self._set_status(
                     f"New project `{self.name.value.strip()}` (will be created in `{out}` on Save). "
                     "Fill in the input folder and channels, then Save.", "info")

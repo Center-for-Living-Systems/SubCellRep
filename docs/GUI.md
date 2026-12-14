@@ -40,7 +40,7 @@ changing its mask ratio (the patch grid changes).
 
 | Tab | What it does | Code |
 |---|---|---|
-| **Data** | File types: czi, nd2 (needs `pip install nd2`; Z max-projected), tif, npy. Pick a known dataset (`subcellrep_gui/data/datasets.csv`, user additions in `~/.subcellrep/user_datasets.csv`) or type a folder. Channels, pixel size, patch size, export folder. Picking a dataset whose project exists opens it. | `ui/data_tab.py`, `core/datasets.py`, `core/scan.py` |
+| **Data** | File types: czi, nd2 (needs `pip install nd2`; Z max-projected; each stage position of a multi-position file is one image named `file.nd2#p012`, see `core/scan.split_position`), tif, npy. Pick a known dataset (`subcellrep_gui/data/datasets.csv`, user additions in `~/.subcellrep/user_datasets.csv`) or type a folder. Channels, pixel size, patch size, export folder. Picking a dataset whose project exists opens it. | `ui/data_tab.py`, `core/datasets.py`, `core/scan.py` |
 | **Label** | Patches generated on the fly (cell mask + grid). Click to label, double-click to remove. Editable class names (`/` = unused); *Find classes by clustering (HAC)…* in that card: dendrogram + example patches per cluster + UMAP coloured by cluster, name clusters, copy names into the class fields (`ui/hac_panel.py`, `core/hac.py`). A cluster named `/` is not used (its patches stay unlabelled, so k can exceed the 5 class slots); *Save clusters as labels* stores the clustered patches of the named clusters as labels of the annotator `HAC_handcraft` (`core/labels.HAC_ANNOTATOR`), so the usual Label > Train > Predict > Profile path works without manual labelling (Train: *Use labels from* `HAC_handcraft`). `Uncertain…` button (multi-class). Random yellow-box patches to finish. **Don't use this image** toggle (bad image): flags the image in the label set (`excluded_images` table in `labels.sqlite`, marked ✗ in the image list); it is then skipped by feature extraction, training labels (`LabelStore.to_frame`), prediction and profiles; click again to undo. Import / export CSV. | `ui/label_tab.py`, `core/labels.py`, `core/patches.py` |
 | **Features** | Handcrafted (intensity, Haralick, filters; all patches) and SupCon-AE (all labelled + N unlabelled). UMAP and PHATE plots. | `ui/features_tab.py`, `core/features.py`, `core/jobs.py` |
 | **Train** | 5-fold CV (grouped by image by default) then a final model on all labels. Handcrafted and SupCon latents: LightGBM / logistic regression / MLP. Direct CNN: ResNet-18 / EfficientNet-B0. Table + confusion matrix + per-fold scores. | `ui/train_tab.py`, `core/train.py` |
@@ -49,6 +49,14 @@ changing its mask ratio (the patch grid changes).
 
 Background jobs: `python -m subcellrep_gui.core.jobs <project> <label set> <kind> '<params json>'`, kinds
 `handcrafted, supcon, train_handcrafted, train_supcon, train_cnn, predict, hac, test_features, test_predict` (the two `test_*` kinds take `testset` in the params JSON and keep status / log in `predictions/<set>/test/<name>/`). Status in `status_<kind>.json`, log in `<kind>.log`.
+
+## Added 2026-12-13
+
+- **Class colours:** each class slot has a colour box in the Label tab's *Class names* card (default blue, orange, green, red, purple); stored in `project.yaml` (`label_sets[].colors`) and used by Label, Features, Predict and Profile. *Reset colours* restores the defaults.
+- **Import CSV with new class names:** the mapping panel has *Use the file's class names*, which puts the adhesion names in their usual slots (colours) and imports.
+- **SQLite on network shares:** SQLite cannot lock files on CIFS/SMB mounts (`database is locked`). If a project's `labels/` folder cannot hold a database, the label store goes to `~/.subcellrep/label_stores/<project>_<hash>/` (see `core/labels.store_path`); export CSVs still go to the export folder. Back labels up with *Export CSV*.
+- **nd2 positions:** each stage position is one image (`file.nd2#p012`); groups of root-level positions are the file; CV is grouped by file.
+- Picking a dataset without a project closes the open project (patch-size lock and other tabs follow the new dataset).
 
 ## Things to know
 

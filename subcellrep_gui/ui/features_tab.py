@@ -226,11 +226,9 @@ class FeaturesTab:
                   pn.Row(*[pn.pane.Bokeh(f) for f in figs])]
 
     def _color(self, label: str, ls: LabelSet) -> str:
-        palette = [FA_COLOR_MAP[n] for n in LABEL_OPTIONS]
         if label == UNCERTAIN:
             return FA_COLOR_MAP[UNCERTAIN]
-        classes = ls.class_names()
-        return palette[classes.index(label) % len(palette)] if label in classes else UNLABELLED_COLOR
+        return ls.color_of(label, UNLABELLED_COLOR)
 
     def _scatter(self, df: pd.DataFrame, title: str, ls: LabelSet):
         fig = figure(width=PLOT_PX, height=PLOT_PX, title=title, tools="pan,wheel_zoom,box_zoom,reset,save",

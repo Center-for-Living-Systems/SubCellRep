@@ -94,8 +94,14 @@ class Labeller:
         self.label_group = pn.widgets.RadioButtonGroup(
             options=self._button_options(), value=self.classes[self._first_used()], button_type="default")
         self._style_buttons()
-        self.class_inputs = [pn.widgets.TextInput(name=f"Class {i + 1}", value=n, width=170)
+        self.class_inputs = [pn.widgets.TextInput(name=f"Class {i + 1}", value=n, width=150)
                              for i, n in enumerate(self.classes)]
+        self.class_colors = [pn.widgets.ColorPicker(name="Colour", value=c, width=70)
+                             for c in self.label_set.slot_colors(len(self.classes))]
+        for i, cp in enumerate(self.class_colors):
+            cp.param.watch(lambda e, i=i: self._on_color(i, e.new), "value")
+        self.color_reset = pn.widgets.Button(name="Reset colours", width=110)
+        self.color_reset.on_click(self._on_color_reset)
         self.class_apply = pn.widgets.Button(name="Apply class names", button_type="primary", width=160)
         self.imp_file = pn.widgets.Select(name="CSV in the project folder", options=self._import_files(), width=330)
         self.imp_btn = pn.widgets.Button(name="Import into this label set", button_type="primary", width=210)
@@ -235,9 +241,11 @@ class Labeller:
                              "of this label set. A patch already labelled by the same annotator is overwritten."),
             self.imp_map, self.imp_msg, title="Import labels from a CSV", collapsed=True, width=560)
         classes = pn.Card(
-            pn.FlexBox(*self.class_inputs, self.class_apply), self.class_delete,
+            pn.FlexBox(*[pn.Row(w, c, margin=0) for w, c in zip(self.class_inputs, self.class_colors)]),
+            pn.Row(self.class_apply, self.color_reset), self.class_delete,
             pn.pane.Markdown("Class names belong to this label set. Renaming also renames the labels already "
-                             "saved (all annotators); colours follow the class position. Type `/` to switch a class off "
+                             "saved (all annotators). The colour of each class is set by the colour box next to its name "
+                             "(default: blue, orange, green, red, purple by position). Type `/` to switch a class off "
                              "(its button is hidden)."),
             self.hac_show, self.class_msg, title="Class names for this label set", collapsed=True, width=560)
         right = pn.Column(
@@ -388,7 +396,7 @@ class Labeller:
     def _style_buttons(self):
         """Each class button gets its patch colour as an underline; the active one is bold and tinted;
         unused classes are hidden (by position, so the colours of the others do not shift)."""
-        palette = [FA_COLOR_MAP[n] for n in LABEL_OPTIONS]
+        palette = self.label_set.slot_colors(len(self.classes))
         css = ".bk-btn-group .bk-btn { font-weight: 400; border-bottom: 5px solid transparent !important; }\n" + "\n".join(
             f".bk-btn-group .bk-btn:nth-child({i + 1}) {{ border-bottom-color: {c} !important; }}\n"
             f".bk-btn-group .bk-btn.bk-active:nth-child({i + 1}) {{ background-color: {c}40 !important; "
@@ -399,12 +407,32 @@ class Labeller:
         self.label_group.stylesheets = [css]
 
     def _color(self, label: str) -> str:
-        """Colour by class position (the adhesion palette order), so renamed classes keep their colours."""
-        palette = [FA_COLOR_MAP[n] for n in LABEL_OPTIONS]
+        """Colour of the class's slot (set in the Class names card; default blue, orange, green, red, purple)."""
         if label == UNCERTAIN:
             return FA_COLOR_MAP[UNCERTAIN]
         i = self.classes.index(label) if label in self.classes else -1
-        return palette[i % len(palette)] if i >= 0 else UNLABELED_COLOR
+        return self.label_set.slot_colors(len(self.classes))[i] if i >= 0 else UNLABELED_COLOR
+
+    def _on_color(self, i: int, value: str):
+        cols = self.label_set.slot_colors(len(self.classes))
+        cols[i] = value
+        self.label_set.colors = cols
+        try:
+            self.p.save()
+        except OSError as exc:
+            self.class_msg.object = f"**Colour changed, but could not save the project file:** {exc}"
+        self._style_buttons()
+        self._refresh_rects()
+
+    def _on_color_reset(self, _):
+        self.label_set.colors = []
+        for cp, c in zip(self.class_colors, self.label_set.slot_colors(len(self.classes))):
+            cp.value = c  # each change saves and redraws
+        self.label_set.colors = []
+        try:
+            self.p.save()
+        except OSError:
+            pass
 
     def _fill_class_names(self, names: list) -> str:
         """Put cluster names into the class fields and, if no labels would be renamed or lost, save them."""
@@ -684,14 +712,47 @@ class Labeller:
             skip = "(skip these patches)"
             self.imp_selects = {u: pn.widgets.Select(name=f"“{u}” →", options=[skip] + self._used_classes(),
                                                      value=skip, width=300) for u in unknown}
+            adopt = pn.widgets.Button(name="Use the file's class names (keeps the usual colour order)",
+                                      button_type="primary", width=380)
+            adopt.on_click(self._on_adopt_names)
             self.imp_map.objects = [pn.pane.Markdown(
                 f"**{len(unknown)} label name(s) in the file are not classes of label set `{self.label_set.name}`.** "
-                "Choose which class each one becomes (or skip them), or switch to the label set they belong to."),
-                *self.imp_selects.values(), self.imp_go]
+                "Either take over the file's class names (only if this set has no labels yet), or choose which class "
+                "each one becomes (or skip them), or switch to the label set they belong to."),
+                adopt, *self.imp_selects.values(), self.imp_go]
             self.imp_map.visible = True
             self.imp_msg.object = ""
             return
         self._do_import(df, {})
+
+    def _on_adopt_names(self, _):
+        """Set the class names to the file's, each at its usual slot (colour) when it is one of the adhesion names,
+        the others in the free slots in order of frequency; then import."""
+        names = list(self._import_df["label"].astype(str).value_counts().index)
+        names = [n for n in names if n != UNCERTAIN]
+        n_slots = len(self.classes)
+        slots = [UNUSED_CLASS] * n_slots
+        for n in names:
+            if n in LABEL_OPTIONS and LABEL_OPTIONS.index(n) < n_slots:
+                slots[LABEL_OPTIONS.index(n)] = n
+        for n in names:
+            if n not in slots:
+                free = [i for i, c in enumerate(slots) if c == UNUSED_CLASS]
+                if not free:
+                    self.imp_msg.object = (f"**The file has {len(names)} class names but a label set has {n_slots} slots.** "
+                                           "Use the mapping below instead.")
+                    return
+                slots[free[0]] = n
+        for w, n in zip(self.class_inputs, slots):
+            w.value = n
+        n_labels = sum(self.store.count_label(o) for o in self.classes if o != UNUSED_CLASS)
+        if n_labels:
+            self.imp_msg.object = (f"**{n_labels} labels are already saved in this set**, so the names were only copied "
+                                   "into the class fields. Check them, click **Apply class names**, then import again.")
+            return
+        self._on_rename_classes(None)
+        self.imp_map.visible = False
+        self._on_import(None)
 
     def _on_import_mapped(self, _):
         skip = "(skip these patches)"

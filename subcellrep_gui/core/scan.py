@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import os
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,16 +47,49 @@ def list_files(input_dir: str | Path, file_type: str, recursive: bool = True) ->
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         for fn in filenames:
             if Path(fn).suffix.lower() in exts and not fn.startswith("."):
-                found.append((Path(dirpath) / fn).relative_to(root).as_posix())
+                rel = (Path(dirpath) / fn).relative_to(root).as_posix()
+                if file_type == "nd2":
+                    found.extend(_nd2_images(root / rel, rel))
+                else:
+                    found.append(rel)
         if not recursive:
             break
     return sorted(found)
 
 
+# An .nd2 file can hold many stage positions (axis P).  Each position is one image, named
+# ``<file>.nd2#p012``; every other format is one image per file.
+_POS = re.compile(r"#p(\d+)$")
+
+
+def split_position(relpath: str):
+    """('<file>', position or None) of an image name."""
+    m = _POS.search(relpath)
+    return (relpath[:m.start()], int(m.group(1))) if m else (relpath, None)
+
+
+@functools.lru_cache(maxsize=512)
+def _n_positions(path: str, mtime: float) -> int:
+    import nd2
+    with nd2.ND2File(path) as f:
+        return int(f.sizes.get("P", 1))
+
+
+def _nd2_images(path: Path, rel: str) -> List[str]:
+    try:
+        n = _n_positions(str(path), path.stat().st_mtime)
+    except Exception:  # noqa: BLE001 - unreadable file: list it as one image, the reader reports the error
+        return [rel]
+    return [rel] if n <= 1 else [f"{rel}#p{i:03d}" for i in range(n)]
+
+
 def group_of(relpath: str) -> str:
     """Group (condition) of a file: its top-level subfolder, or '' if directly in the root."""
-    parts = relpath.split("/")
-    return parts[0] if len(parts) > 1 else ""
+    name, pos = split_position(relpath)
+    parts = name.split("/")
+    if len(parts) > 1:
+        return parts[0]
+    return name if pos is not None else ""  # positions of one file in the root: the file is the group
 
 
 def group_counts(files: List[str]) -> Dict[str, int]:
@@ -122,13 +157,20 @@ def _probe_czi(path: Path) -> ProbeResult:
     return ProbeResult(path.name, n_ch, h, w, names if len(names) == n_ch else [], px)
 
 
-def read_nd2(path: str | Path) -> np.ndarray:
-    """Nikon ND2 -> array with axes squeezed (needs ``pip install nd2``). Z stacks are max-projected."""
+def read_nd2(path: str | Path, position: Optional[int] = None) -> np.ndarray:
+    """Nikon ND2 -> array with axes squeezed (needs ``pip install nd2``).
+
+    Files with several stage positions: ``position`` picks one (the first if None).  Z stacks are max-projected.
+    """
     import nd2
 
     with nd2.ND2File(str(path)) as f:
-        arr = np.asarray(f.asarray())
         axes = "".join(f.sizes.keys())
+        if "P" in axes:
+            arr = np.asarray(f.asarray(position=int(position or 0)))
+            axes = axes.replace("P", "")
+        else:
+            arr = np.asarray(f.asarray())
     if "Z" in axes and arr.ndim == len(axes):
         arr = arr.max(axis=axes.index("Z"))
     return arr
@@ -204,7 +246,7 @@ _PROBES = {"czi": _probe_czi, "nd2": _probe_nd2, "tif": _probe_tif, "npy": _prob
 
 
 def probe_file(input_dir: str | Path, filename: str, file_type: str) -> ProbeResult:
-    return _PROBES[file_type](Path(input_dir) / filename)
+    return _PROBES[file_type](Path(input_dir) / split_position(filename)[0])
 
 
 @dataclass
@@ -234,7 +276,11 @@ def scan_folder(input_dir: str | Path, file_type: str, check_all: bool = True,
         return ScanResult(files, None, [], probe_error=f"{type(exc).__name__}: {exc}", groups=groups)
     bad: List[str] = []
     if check_all:
+        seen = {split_position(files[0])[0]}
         for fn in files[1:max_check]:
+            if split_position(fn)[0] in seen:  # another position of a file already checked
+                continue
+            seen.add(split_position(fn)[0])
             try:
                 r = probe_file(input_dir, fn, file_type)
             except Exception:  # noqa: BLE001
@@ -251,12 +297,13 @@ def load_preview(input_dir: str | Path, filename: str, file_type: str,
 
     Used only for the channel-mapping preview, so it trades resolution for speed.
     """
-    path = Path(input_dir) / filename
+    name, pos = split_position(filename)
+    path = Path(input_dir) / name
     if file_type == "czi":
         import czifile
         arr = czifile.imread(str(path))
     elif file_type == "nd2":
-        arr = read_nd2(path)
+        arr = read_nd2(path, pos)
     elif file_type == "tif":
         import tifffile
         arr = tifffile.imread(str(path))

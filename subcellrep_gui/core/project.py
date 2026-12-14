@@ -52,6 +52,10 @@ class Channel:
     role: str = "other"
 
 
+# Default colour of class slot 1..5 (the adhesion palette: blue, orange, green, red, purple)
+DEFAULT_SLOT_COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
+
+
 @dataclass
 class LabelSet:
     """One labelling task: labels drawn while looking at ``channel`` as the main panel.
@@ -63,6 +67,16 @@ class LabelSet:
     channel: int
     classes: List[str] = field(default_factory=list)  # class names; index order = colour order
     mask_ratio: Optional[float] = None  # min. fraction of a patch on the cell; None = the project's PatchSettings value
+    colors: List[str] = field(default_factory=list)  # colour of each class slot ('' / missing = default of that slot)
+
+    def slot_colors(self, n: int = 5) -> List[str]:
+        """Colour of each of the first ``n`` class slots: the user's choice, else the default of that slot."""
+        return [(self.colors[i] if i < len(self.colors) and self.colors[i] else DEFAULT_SLOT_COLORS[i % len(DEFAULT_SLOT_COLORS)])
+                for i in range(n)]
+
+    def color_of(self, label: str, fallback: str = "#888") -> str:
+        names = self.class_names()
+        return self.slot_colors(len(names))[names.index(label)] if label in names else fallback
 
     def class_names(self) -> List[str]:
         return list(self.classes) or list(LABEL_OPTIONS)
@@ -163,7 +177,7 @@ class Project:
         self.label_sets = [ls for ls in self.label_sets if 0 <= ls.channel < n]
         if not self.label_sets and self.marker_channel() is not None:
             ch = self.channels[self.marker_channel()]
-            self.label_sets.append(LabelSet(safe_set_name(ch.name) or f"ch{ch.index}", ch.index, list(LABEL_OPTIONS)))
+            self.label_sets.append(LabelSet(safe_set_name(ch.name) or f"ch{ch.index}", ch.index, generic_classes()))
         for ls in self.label_sets:
             ls.classes = ls.class_names()  # sets made before class names existed use the adhesion names
         if self.label_sets and self.active_label_set not in {ls.name for ls in self.label_sets}:
