@@ -65,7 +65,7 @@ def feature_sets(X96, cache):
     return out
 
 
-def train_supcon(X32, y, tr, epochs, outdir, device):
+def train_supcon(X32, y, tr, epochs, outdir, device, return_model=False):
     outdir.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(42)
     np.random.seed(42)
@@ -86,6 +86,8 @@ def train_supcon(X32, y, tr, epochs, outdir, device):
         intensity_scale_range=(0.8, 1.2), weight_decay=1e-4, warmup_epochs=0,
         min_epochs_for_best=epochs + 1, lr_scheduler="none", patch_size=32, recon_loss_type="nl1")
     model.eval()
+    if return_model:
+        return model
     with torch.no_grad():
         Z = torch.cat([model.encode(t[i:i + 512].to(device)).cpu() for i in range(0, len(t), 512)]).numpy()
     return Z
